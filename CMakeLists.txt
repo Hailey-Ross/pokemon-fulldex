@@ -52,6 +52,11 @@ set(ENABLE_JIT ${SSR_JIT} CACHE BOOL "" FORCE)
 set(ENABLE_GDBSTUB OFF CACHE BOOL "" FORCE)
 set(ENABLE_LTO_RELEASE OFF CACHE BOOL "" FORCE)
 add_subdirectory(melonDS EXCLUDE_FROM_ALL)
+# The Switch: the DS hardware (melonDS's core) at -O3, not the release type's -O2. Its emulation
+# thread is what limits busy places there (HeartGold's Goldenrod, #257).
+if(NINTENDO_SWITCH)
+    target_compile_options(core PRIVATE -O3)
+endif()
 
 # Nintendo Switch homebrew: built with devkitPro's toolchain file ($DEVKITPRO/cmake/Switch.cmake),
 # which sets NINTENDO_SWITCH. See tools/switch/build.sh.
@@ -465,7 +470,7 @@ elseif(APPLE)
         # The list upright, a game sideways (frontend/ios_orient.mm). UIKit is iOS only.
         target_sources(ssrecomp PRIVATE frontend/ios_orient.mm)
         set_source_files_properties(frontend/ios_orient.mm PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-x objective-c++")
-        target_link_libraries(ssrecomp PRIVATE "-framework UIKit" "-framework GameController")
+        target_link_libraries(ssrecomp PRIVATE "-framework UIKit" "-framework GameController" "-framework AVFoundation")
     endif()
 elseif(SSR_SWITCH)
     # (devkitPro's libcurl, with its TLS library, from the portlibs.)

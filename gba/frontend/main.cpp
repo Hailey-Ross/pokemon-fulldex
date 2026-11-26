@@ -27,16 +27,21 @@
 #include "art.h"
 #include "fast_forward_button.h"
 #include "fast_forward_audio.h"
+#include "present_clock.h"
 #include "state_file.h"
 #include "hack_names.h"
 #ifdef GBAW_EMBEDDED
 #include "embed.h"
 #include "gba_glass.h" // (the pause menu as the DS games draw it; Fulldex's frontend folder)
+#include "android_second_screen.h" // (TWO SCREENS: the companion on a dual-screen handheld's second display)
+#include "companion_tabs.h"
 #include "auto_state.h"
+#include "state_calendar.h"
 #include "gba_dex.h"       // (POKEDEX: the game's own Pokedex data and pictures, read from its ROM)
 #include "gba_companion.h" // (COMPANION: the party, bag and place, read from the paused game)
 #include "gba_guides.h"    // (COMPANION's GUIDE)
 #include "companion_types.h"
+#include "move_advice.h" // (MOVE ADVICE, after PokeDaisy's)
 // Cheats (CHEATS in the pause menu): Fulldex's, from its frontend folder (on the include path when
 // built into it). All off until the player turns one on.
 #if __has_include("gba_cheats.h")
@@ -58,6 +63,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -65,6 +71,7 @@
 #include <functional>
 #include <mutex>
 #include <thread>
+#include <chrono>
 #include "third_party/xbrz/xbrz.h"
 // ZOOM and the look-around: PokeDaisy's WIDE (GPL-3.0), the overworld past the picture rebuilt from the game's memory.
 extern "C" {
@@ -97,6 +104,10 @@ extern "C" int pk_wide_take_fail;   // pk_wide.c, test log only
 // A phone: on-screen controls, always full screen. Android's folder picker stays __ANDROID__.
 #if defined(__ANDROID__) || (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
 #define GBAW_PHONE 1
+#endif
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+// FullDex's iOS app (frontend/ios_orient.mm): the sound plays with the silent switch on (#116).
+void IosAudioPlaysWhenSilent();
 #endif
 
 using namespace gbaw;
@@ -189,6 +200,8 @@ const std::vector<Setting>& SettingsList()
           { { "modern", "MODERN" }, { "classic", "CLASSIC" }, { "simple", "SIMPLE" }, { "wheel", "WHEEL" }, { "off", "OFF" } },
           "modern",
           "THE WATCH OF APPS, OPENED BY CLICKING THE LEFT STICK, OR WITH ITS KEY OR ITS BUTTON ON PHONES: MODERN, CLASSIC, SIMPLE OR WHEEL. ON PHONES IT IS SMALLER, AT THE RIGHT. OFF: CLICKING THE LEFT STICK OPENS THE PAUSE MENU AGAIN, AS BEFORE." },
+        { "repel_prompt", "REPEL PROMPT", onOff, "1",
+          "ON: WHEN A REPEL WEARS OFF AND THE BAG HAS ANOTHER, FULLDEX NAV OPENS ON ITS REPEL APP: A USES ONE, B CLOSES IT." },
         { "follower", "FOLLOWING POKEMON", onOff, "0",
           "ON: THE FIRST POKEMON OF YOUR PARTY WALKS BEHIND YOU, AS IN HEARTGOLD AND SOULSILVER. ITS SPRITES COME FROM YOUR OWN "
           "HEARTGOLD OR SOULSILVER IN THE ROMS FOLDER (THE VERY BIG ONES HAVE NONE). NEEDS ZOOM AND LOOK AROUND'S GAMES." },
@@ -230,6 +243,22 @@ const std::vector<Setting>& SettingsList()
           "HOW FAST THE GAME RUNS WHILE YOU RIDE A BIKE." },
         { "surf_speed", "SURF SPEED", { { "1", "NORMAL" }, { "2", "2X" }, { "3", "3X" }, { "4", "4X" } }, "1",
           "HOW FAST THE GAME RUNS WHILE YOU SURF OR DIVE." },
+        { "no_hms", "NO HMS NEEDED", onOff, "0",
+          "CUT, SURF, STRENGTH, ROCK SMASH, WATERFALL AND DIVE WORK ONCE YOU HAVE THEIR BADGE, WITHOUT A POKEMON THAT KNOWS "
+          "THEM: THE FIRST POKEMON THAT ISN'T AN EGG DOES IT. ONE THAT KNOWS THE MOVE STILL GOES FIRST." },
+        { "exp_share", "EXP SHARE", { { "0", "OFF" }, { "1", "SPLIT" }, { "2", "FULL EXP" } }, "0",
+          "THE WHOLE PARTY GETS EXP FROM A WIN, NOT ONLY THE POKEMON THAT FOUGHT. SPLIT SHARES IT OUT; FULL EXP GIVES EACH "
+          "THE EXP ONE POKEMON ALONE WOULD GET. EGGS AND FAINTED POKEMON GET NONE." },
+        { "shiny_alert", "SHINY ALERT", onOff, "1",
+          "A MESSAGE WHEN A SHINY POKEMON COMES OUT AGAINST YOU IN A BATTLE, SO YOU DON'T MISS ITS SPARKLE." },
+        { "item_popups", "ITEM POPUPS", onOff, "1",
+          "A MESSAGE WHEN AN ITEM GOES INTO YOUR BAG, SO YOU SEE WHAT YOU PICKED UP OR WERE GIVEN." },
+        { "move_advice", "MOVE ADVICE", onOff, "1",
+          "ON A PARTY POKEMON'S PAGE: ITS NEXT MOVES AND THE TMS IN YOUR BAG IT CAN LEARN, EACH WITH WHETHER TO LEARN IT AND WHICH MOVE TO FORGET." },
+        { "egg_preview", "EGG PREVIEW", onOff, "1",
+          "AN EGG IN YOUR PARTY SHOWS WHAT WILL HATCH FROM IT: ITS NAME, PICTURE, TYPES, STATS AND MOVES." },
+        { "level_cap", "LEVEL CAP", onOff, "0",
+          "NO POKEMON GOES PAST THE TOP LEVEL OF THE NEXT GYM LEADER'S TEAM, AND WITH ALL EIGHT BADGES THE CHAMPION'S. THE ORIGINAL GAMES ONLY." },
         { "shiny_odds", "SHINY ODDS",
           { { "8192", "NORMAL" }, { "4096", "1 IN 4096" }, { "1024", "1 IN 1024" }, { "512", "1 IN 512" }, { "128", "1 IN 128" } }, "8192",
           "HOW OFTEN A WILD POKEMON TURNS UP SHINY. NORMAL IS THE GAME'S OWN 1 IN 8192. POKEMON ALREADY CAUGHT DON'T CHANGE, "
@@ -373,6 +402,7 @@ struct MenuIn
 {
     bool up = false, down = false, left = false, right = false, accept = false, back = false;
     bool menu = false, settings = false, folder = false, escape = false, erase = false;
+    bool submit = false; // (Enter on a keyboard while typing: done, not the key the highlight is on)
 };
 
 // A controller button as printed on it: SDL_CONTROLLER_BUTTON_A is the button labelled A. On a PC
@@ -399,7 +429,7 @@ struct Pads
     std::vector<SDL_GameController*> list;
     // (Held directions on any controller, with auto-repeat for the menus.)
     int heldDir = -1;
-    Uint32 heldSince = 0, lastRepeat = 0;
+    Uint32 heldSince = 0, lastRepeat = 0, dirSeenAt = 0;
 
     void Open(int index)
     {
@@ -455,6 +485,10 @@ struct Pads
         const int d = Dirs();
         int dir = (d & 1) ? 0 : (d & 2) ? 1 : (d & 4) ? 2 : (d & 8) ? 3 : -1;
         const Uint32 now = SDL_GetTicks();
+        // (Let go for under 45 ms: still held. Some pads (an 8BitDo Lite 2 on an iPad, #202) drop the
+        // D-pad for a moment while it is held, and the menu moved twice for one press.)
+        if (dir >= 0) dirSeenAt = now;
+        else if (heldDir >= 0 && now - dirSeenAt < 45) dir = heldDir;
         bool fire = false;
         if (dir != heldDir)
         {
@@ -710,6 +744,14 @@ struct App
     // GAMEPLAY (gameplay.h): the ROM's writes for INSTANT TEXT and REUSABLE TMS, which of them are in, the game's wild
     // encounter switch, and whether pk_wide.c knows this game's field (RUN INDOORS, WILD ENCOUNTERS).
     std::vector<GbaGameplay::Write> gpText, gpTms;
+    GbaGameplay::ExpShareSites gpExp; // (EXP SHARE: gSentPokesToOpponent, FULL's writes)
+    bool gpExpFullOn = false;
+    std::vector<GbaGameplay::CapSite> gpCap; // (LEVEL CAP: getexp's two level checks)
+    int gpCapOn = 0;                         // (the cap written now; 0 none)
+    int gpCapTick = 0;
+    bool gpCapBattleWas = false;
+    std::vector<GbaGameplay::Write> gpHm; // (NO HMS NEEDED's writes)
+    bool gpHmOn = false;
     bool gpTextOn = false, gpTmsOn = false, gpField = false;
     uint32_t gpWild = 0;
     GbaGameplay::ShinyRoller shiny;
@@ -729,6 +771,7 @@ struct App
     bool fastInputFocused = true;
     uint32_t tapDirs = 0;
     Uint32 tapSince = 0;
+    bool tapSlow = false; // fast forward held, at normal speed for a direction's first quarter second
     bool plusHeld = false, plusCombo = false; // START (+) held, and SELECT (-) pressed with it
     bool comboOn = false;                     // START and SELECT pressed together, till both are let go
     Uint32 plusAt = 0, minusAt = 0;           // when START, SELECT went down
@@ -737,13 +780,15 @@ struct App
     // RetroAchievements, from the program this is built into (embed.h). None in the standalone game.
     const GbaWide::AchievementsHost* ra = nullptr;
     bool raReady = false;
-    enum PausePage { P_ROOT, P_RA, P_LIST, P_LOGIN, P_CHEATS, P_DISPLAY, P_SOUND, P_CONTROLS, P_SETTINGS, P_QUIT, P_RESET, P_SAVE, P_LOAD, P_DEX, P_DEXENTRY, P_COMP, P_PARTY, P_BAG, P_PLACE, P_BATTLE, P_GUIDE, P_GAMEPLAY, P_FLY, P_FLYMON, P_BOXES, P_BOXMON, P_PARTYMON, P_ITEM, P_ITEMMON, P_ITEMMOVE } pausePage = P_ROOT;
+    enum PausePage { P_ROOT, P_RA, P_LIST, P_LOGIN, P_CHEATS, P_DISPLAY, P_SOUND, P_CONTROLS, P_SETTINGS, P_QUIT, P_RESET, P_SAVE, P_LOAD, P_DEX, P_DEXENTRY, P_COMP, P_PARTY, P_BAG, P_PLACE, P_BATTLE, P_GUIDE, P_GAMEPLAY, P_FLY, P_FLYMON, P_BOXES, P_BOXMON, P_PARTYMON, P_ITEM, P_ITEMMON, P_ITEMMOVE, P_DEXKEYS } pausePage = P_ROOT;
     // POKEDEX (gba_dex.h): the ROM as it was before the widescreen patch, read when first opened;
     // the species of each of its list's rows, the one whose page is open, and that one's pictures.
     std::vector<uint8_t> dexRom;
     GbaDex::Data dex;
     bool dexTried = false;
     std::vector<int> dexRows;
+    // (POKEDEX SEARCH: what is typed on its SEARCH row; the list shows only the Pokemon it matches.)
+    std::string dexQuery = getenv("GBAW_TEST_DEXQUERY") ? getenv("GBAW_TEST_DEXQUERY") : "";
     int dexSpecies = 0, dexPicFor = -1;
     GbaDex::Picture dexPic, dexShiny;
     // COMPANION (gba_companion.h): this game's addresses (none: not a game it knows), what was read
@@ -764,6 +809,7 @@ struct App
     bool navOpen = false, navToggle = false, navCountShown = false, navBattleWas = false, navCountLoaded = false;
     int navReturn = -1; // (a page opened from FULLDEX NAV: Back from it goes back to the watch)
     int navSel = 0, navCount = 0;
+    int navRepelWas = -1; bool navRepelAsk = false, navRepelDue = false; // (REPEL PROMPT: the steps last seen; the watch opened by one wearing off)
     Uint32 navResetAsk = 0;
     uint32_t navKeysWas = 0;
     unsigned long long navBattleAt = 0;
@@ -781,6 +827,86 @@ struct App
     std::string raUser, raPass;
     std::vector<std::string> achDesc; // the achievements list's descriptions, beside its rows
 #endif
+    bool dexTyping = false; // (typing on the POKEDEX's SEARCH row)
+    int swapInterval = 1; // (Linux at 120 Hz or more: the refreshes the driver holds each picture for, #173)
+#ifdef GBAW_EMBEDDED
+    // TWO SCREENS (an AYN Thor's or another dual-screen handheld's bottom screen, SECOND SCREEN on in the
+    // DS games' settings or at setup): the companion there as you play, as PokeDaisy has it. Read and
+    // drawn again twice a second, or at once when a tab is tapped.
+    std::unique_ptr<AndroidSecondScreen> second;
+    int secondTab = 0, secondTabBefore = -1, secondTabRects[6][4] = {};
+    bool secondDown = false, secondWasBattle = false;
+    unsigned long long secondNext = 0;
+    std::string secondPlaceKey;
+    GbaGlass::Live secondLive;
+    void SecondFrame()
+    {
+        if (!core || screen != PLAY) { if (second) { second->Stop(); second.reset(); } return; }
+        if (!second) { second = std::make_unique<AndroidSecondScreen>(true); secondNext = 0; }
+        const uint64_t st = second->State();
+        if (DsDisplayState::Mode(st) == 0) { secondNext = 0; return; }
+        const bool accepting = (st & DsDisplayState::AcceptingFrames) != 0;
+        // (Until the display has shown a picture: one every frame.)
+        bool now = secondNext == 0 || gameFrames >= secondNext || (accepting && !(st & DsDisplayState::Ready));
+        const bool down = (st & DsDisplayState::Ready) && (st & (1ULL << 24));
+        if (down && !secondDown)
+        {
+            const int x = (int)(st & 4095), y = (int)((st >> 12) & 4095);
+            for (int i = 0; i < 6; i++)
+                if (x >= secondTabRects[i][0] && x < secondTabRects[i][0] + secondTabRects[i][2] && y >= secondTabRects[i][1] && y < secondTabRects[i][1] + secondTabRects[i][3])
+                { secondTab = i; secondTabBefore = -1; now = true; }
+        }
+        secondDown = down;
+        if (!now || !accepting) return;
+        secondNext = gameFrames + 30;
+        ReadCompanion();
+        GbaGlass::Live& l = secondLive;
+        l.mons.clear();
+        for (int i = 0; i < (int)comp.party.size(); i++) l.mons.push_back(MonCardFor(i));
+        l.pockets.clear();
+        for (const auto& p : comp.pockets)
+        {
+            GbaGlass::Live::Pocket pk;
+            // (Titled as the DS games' pockets are: "TM CASE" as "TM Case", "POKE BALLS" as "Pok\xC3\xA9 Balls".)
+            pk.name = DexTitle(p.first);
+            if (pk.name.rfind("Tm ", 0) == 0 || pk.name.rfind("Hm ", 0) == 0) { pk.name[1] = 'M'; }
+            if (pk.name.rfind("Poke ", 0) == 0) pk.name = "Pok\xC3\xA9" + pk.name.substr(4);
+            pk.stacks = (int)p.second.size();
+            for (const auto& it : p.second) pk.total += it.quantity;
+            l.pockets.push_back(pk);
+        }
+        l.money = comp.money;
+        l.seen = l.caught = 0;
+        for (size_t n = 1; n < comp.seen.size(); n++) { l.seen += comp.seen[n] ? 1 : 0; l.caught += n < comp.caught.size() && comp.caught[n] ? 1 : 0; }
+        l.dexTotal = comp.seen.size() > 1 ? (int)comp.seen.size() - 1 : 0;
+        // (The map only when it is shown and you have moved to another place: it is made from the ROM.)
+        const std::string pkey = std::to_string(comp.mapGroup) + "." + std::to_string(comp.mapNum);
+        if (secondTab == 2 && pkey != secondPlaceKey)
+        {
+            secondPlaceKey = pkey;
+            GbaDex::Data::RegionPicture region = dex.Region(comp.mapGroup, comp.mapNum);
+            l.place = DexTitle(dex.PlaceOf(comp.mapGroup, comp.mapNum));
+            l.map.clear(); l.mapW = l.mapH = 0; l.markerX = l.markerY = -1;
+            if (region.ok) { l.map = std::move(region.px); l.mapW = region.w; l.mapH = region.h; l.markerX = region.markerX; l.markerY = region.markerY; }
+        }
+        l.battle.clear();
+        if (comp.inBattle && !comp.foeParty.empty())
+        {
+            l.battle.push_back(MonCardOf(comp.foeParty[0], nullptr));
+            if (!comp.party.empty()) l.battle.push_back(MonCardFor(0));
+        }
+        CompanionTabs::Battle(!l.battle.empty(), secondWasBattle, secondTab, secondTabBefore);
+        const int w = 960, h = 720;
+        second->Submit(GbaGlass::LiveDraw(l, w, h, secondTab, secondTabRects), w, h);
+    }
+#endif
+    bool TypingNow() const
+    {
+#ifdef GBAW_EMBEDDED
+        if (typing) return true;
+#endif
+        return dexTyping;
+    }
 #ifdef GBAW_CHEATS
     GbaCheats::Engine cheats;
     CheatBus cheatBus;
@@ -933,8 +1059,11 @@ struct App
             const int hz = ren && !SDL_GetWindowDisplayMode(win, &dm) ? dm.refresh_rate : 0;
             const int n = (hz + 30) / 60;
             if (n > 1 && std::abs(hz - n * 60) <= 1 && !(getenv("SSR_SWAP_PACE") && getenv("SSR_SWAP_PACE")[0] == '0'))
-                fprintf(stderr, "[gba] %d Hz: swap interval %d: %s\n", hz, n,
-                        SDL_GL_SetSwapInterval(n) == 0 ? "the driver paces the pictures" : SDL_GetError());
+            {
+                const bool ok = SDL_GL_SetSwapInterval(n) == 0;
+                if (ok) swapInterval = n;
+                fprintf(stderr, "[gba] %d Hz: swap interval %d: %s\n", hz, n, ok ? "the driver paces the pictures" : SDL_GetError());
+            }
 #endif
         }
         if (!ren) return false;
@@ -981,6 +1110,10 @@ struct App
 #endif
         audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
         if (!audio) return;
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+        // (SDL set its own audio session as it opened the device, one the silent switch mutes.)
+        IosAudioPlaysWhenSilent();
+#endif
         fprintf(stderr, "[gba] sound: %d Hz, %d samples a buffer\n", have.freq, (int)have.samples);
         mAudioBufferInit(&audioOut, 16384, 2);
         audioTmp.resize(16384 * 2);
@@ -1015,7 +1148,9 @@ struct App
             if (ff && set.Get("ff_mute") == "1") SDL_ClearQueuedAudio(audio);
             ffWas = ff;
         }
-        if (ff && set.Get("ff_mute") == "1") queue = false;
+        // (FAST FORWARD SOUND off: silent also through a direction's quarter second at normal speed,
+        // tapSlow. Heard there, every move through a menu played a burst of the game's sound.)
+        if ((ff || tapSlow) && set.Get("ff_mute") == "1") queue = false;
         double nudge = ff ? 0 : (target - queued) / target * 0.005;
         nudge = std::max(-0.005, std::min(0.005, nudge));
         mAudioResamplerSetSource(&resampler, buf, core->audioSampleRate(core) / ratio, true);
@@ -1138,12 +1273,18 @@ struct App
         objPalTable = 0;
         objPalCount = 0;
         iconTable = 0;
-        compConfig = rom.size() > 0xBD ? GbaCompanion::ConfigFor((const char*)rom.data() + 0xAC, rom[0xBC]) : nullptr;
+        {
+            // (A known hack by its SHA-1 first: its RAM is its own. The ROM as sold, before the widescreen patch.)
+            const std::vector<uint8_t>& id = sold.empty() ? rom : sold;
+            compConfig = id.size() > 0xBD ? GbaCompanion::ConfigFor((const char*)id.data() + 0xAC, id[0xBC], g.sha1.empty() ? Games::Sha1(id) : g.sha1, id.data(), id.size()) : nullptr;
+        }
         gameCode = rom.size() > 0xB0 ? std::string((const char*)rom.data() + 0xAC, 4) : std::string();
         guideShown.assign(GbaGuides::For(gameCode.c_str()).size(), false);
         comp = GbaCompanion::Snapshot();
         dex = GbaDex::Data();
         dexTried = false;
+        CompanionTypes::fairy = false;
+        CompanionTypes::romChart.clear();
         dexPicFor = -1;
         pkWide = pk_wide_configure(doCrc32(sold.data(), sold.size())) != 0;
         {
@@ -1151,8 +1292,12 @@ struct App
             const std::vector<uint8_t>& id = sold.empty() ? rom : sold;
             gpText = GbaGameplay::InstantText(rom);
             gpTms = GbaGameplay::ReusableTms(rom);
+            gpExp = GbaGameplay::ExpShare(rom);
+            gpCap = GbaGameplay::LevelCapSites(rom, gpExp.getexp);
+            gpCapOn = 0;
+            gpHm = GbaGameplay::HmFree(rom);
             gpWild = GbaGameplay::WildSwitch(rom);
-            gpTextOn = gpTmsOn = false;
+            gpTextOn = gpTmsOn = gpExpFullOn = gpHmOn = false;
             shiny.Reset();
             gpState = 0;
             for (int c = 0; c < 3; c++) { tintNow[c] = 256; tintSent[c] = 256; }
@@ -1178,7 +1323,8 @@ struct App
                 Games::MakeDir(data + sub);
                 ffMusic.Start(rom, have.freq, data + sub);
             }
-            fprintf(stderr, "[gba] gameplay: text %zu, tms %zu, wild %08x, field %d\n", gpText.size(), gpTms.size(), gpWild, (int)gpField);
+            fprintf(stderr, "[gba] gameplay: text %zu, tms %zu, exp %08x/%zu, hm %zu, wild %08x, field %d\n", gpText.size(), gpTms.size(), gpExp.sentPokes, gpExp.full.size(), gpHm.size(), gpWild, (int)gpField);
+            fprintf(stderr, "[gba] gameplay: level cap sites %zu\n", gpCap.size());
         }
         camera.Reset();
         camera.level = 0;
@@ -1335,7 +1481,12 @@ struct App
         if (stat(StatePath(slot).c_str(), &st) != 0) return "";
         char buf[32] = "";
         const time_t t = st.st_mtime;
+#ifdef GBAW_EMBEDDED
+        std::tm calendar {};
+        if (StateCalendar::Local(t, calendar)) strftime(buf, sizeof(buf), "%d %b %H:%M", &calendar);
+#else
         if (const tm* lt = localtime(&t)) strftime(buf, sizeof(buf), "%d %b %H:%M", lt);
+#endif
         std::string out = buf;
         for (char& c : out) c = (char)toupper((unsigned char)c);
         return out;
@@ -1367,6 +1518,9 @@ struct App
         const bool ok = mCoreLoadStateNamed(core, vf, SAVESTATE_RTC);
         vf->close(vf);
         if (ok && ZoomOn()) { camera.Reset(); pk_wide_jump(core, frame240.data()); zoomShown = false; }
+        // (SHINY ODDS rolls again for a wild Pokemon the state already holds: a hunt by loading a state
+        // before an encounter got one roll only, as the same Pokemon came back each time.)
+        if (ok) shiny.Reset();
 #ifdef GBAW_CHEATS
         if (ok) cheats.Reset();
 #endif
@@ -1418,6 +1572,7 @@ struct App
         }
         before->close(before);
         autoStatePlayed = true;
+        shiny.Reset();
         camera.Reset();
         if (ZoomOn()) { pk_wide_jump(core, frame240.data()); zoomShown = false; }
 #ifdef GBAW_CHEATS
@@ -1629,6 +1784,10 @@ struct App
         core->setKeys(core, keys);
         if (gpField && !paused) gpState = pk_field_state(core, set.Get("run_indoors") == "1", WildKeep());
         if (!paused) ShinyFrame();
+        if (!paused) ExpShareFrame();
+        if (!paused) ShinyAlertFrame();
+        if (!paused) ItemPopupFrame();
+        if (!paused) LevelCapFrame();
         core->runFrame(core);
         fly.FrameEnded();
         if (!paused) { FlyFrame(); TmFrame(); }
@@ -1688,10 +1847,23 @@ struct App
             pause.items.push_back({ "CANCEL", "" });
             return;
         }
+        if (pausePage == P_DEXKEYS)
+        {
+            // (POKEDEX's SEARCH: the DS games' keyboard, as their SEARCH has it: figures and capitals,
+            // then SPACE, DELETE and SEARCH.)
+            for (const char* row : DexKeyRows()) for (const char* k = row; *k; k++) pause.items.push_back({ std::string(1, *k), "" });
+            for (const char* l : { "Space", "Delete", "Search" }) pause.items.push_back({ l, "" });
+            return;
+        }
         if (pausePage == P_DEX)
         {
             // (Every Pokemon the ROM has, in National Pokedex order.)
             dexRows.clear();
+            pause.items.push_back({ "SEARCH", dexQuery, true });
+            dexRows.push_back(0);
+            std::string q;
+            for (char c : dexQuery) q += (char)std::tolower((unsigned char)c);
+            const bool qNum = !q.empty() && std::all_of(q.begin(), q.end(), [](char c) { return c >= '0' && c <= '9'; });
             const int last = dex.count;
             std::vector<int> byDex(last + 2, 0);
             for (int sp = 1; sp <= last; sp++) { const int n = dex.Dex(sp); if (n > 0 && n < (int)byDex.size() && !byDex[n]) byDex[n] = sp; }
@@ -1700,6 +1872,17 @@ struct App
                 if (!byDex[n]) continue;
                 char label[64];
                 snprintf(label, sizeof label, "%03d  %s", n, DexTitle(dex.Name(byDex[n])).c_str());
+                if (!q.empty())
+                {
+                    // (A number matches the Pokemon whose number starts with it; anything else, part of the name.)
+                    if (qNum) { if (std::to_string(n).rfind(q, 0) != 0 && std::string(label, 3).rfind(q, 0) != 0) continue; }
+                    else
+                    {
+                        std::string name;
+                        for (char c : std::string(label + 5)) name += (char)std::tolower((unsigned char)c);
+                        if (name.find(q) == std::string::npos) continue;
+                    }
+                }
                 const bool caught = n < (int)comp.caught.size() && comp.caught[n], seen = n < (int)comp.seen.size() && comp.seen[n];
                 pause.items.push_back({ label, caught ? "CAUGHT" : seen ? "SEEN" : "", true });
                 dexRows.push_back(byDex[n]);
@@ -1747,6 +1930,8 @@ struct App
             if (items.Supported() && partyPick >= 0 && partyPick < (int)comp.party.size() && comp.party[partyPick].item && !GbaItems::IsMail(comp.party[partyPick].item))
                 pause.items.push_back({ "TAKE ITEM", "", false });
             if (boxes.Supported()) pause.items.push_back({ "DEPOSIT", "", false });
+            BuildAdvice(partyPick);
+            for (size_t k = 0; k < adviceRows.size(); k++) pause.items.push_back({ "ADVICE " + std::to_string(k), "", true });
             pause.items.push_back({ "BACK", "" });
             return;
         }
@@ -1840,10 +2025,10 @@ struct App
 #endif
         if (IsSettingsPage())
         {
-            static const char* const display[] = { "widescreen", "fullscreen", "scaling", "hd_filter", "lcd", "colour", "zoom", "zoom_text", "day_night", "follower", "nav_style", "show_fps" };
+            static const char* const display[] = { "widescreen", "fullscreen", "scaling", "hd_filter", "lcd", "colour", "zoom", "zoom_text", "day_night", "follower", "nav_style", "repel_prompt", "show_fps" };
             static const char* const sound[] = { "volume", "ff_mute" };
             static const char* const controls[] = { "gba_start", "buttons", "fast_lock", "ff_speed", "fast_button", "auto_state", "auto_resume" };
-            static const char* const gameplay[] = { "instant_text", "reusable_tms", "run_indoors", "wild_encounters", "shiny_odds", "battle_speed", "text_speed", "bike_speed", "surf_speed", "fly_on", "flight_clouds" };
+            static const char* const gameplay[] = { "instant_text", "reusable_tms", "no_hms", "exp_share", "shiny_alert", "item_popups", "move_advice", "egg_preview", "level_cap", "run_indoors", "wild_encounters", "shiny_odds", "battle_speed", "text_speed", "bike_speed", "surf_speed", "fly_on", "flight_clouds" };
             const char* const* keys = pausePage == P_DISPLAY ? display : pausePage == P_SOUND ? sound : pausePage == P_GAMEPLAY ? gameplay : controls;
             const int count = pausePage == P_DISPLAY ? sizeof(display) / sizeof(*display)
                             : pausePage == P_SOUND ? sizeof(sound) / sizeof(*sound)
@@ -2106,9 +2291,12 @@ struct App
     {
         if (!strcmp(key, "instant_text")) return !gpText.empty();
         if (!strcmp(key, "reusable_tms")) return !gpTms.empty();
+        if (!strcmp(key, "no_hms")) return !gpHm.empty();
+        if (!strcmp(key, "level_cap")) return !gpCap.empty() && CapLevels() != nullptr;
+        if (!strcmp(key, "exp_share")) return gpExp.sentPokes != 0 && compConfig && !(compConfig->sha1 && (compConfig->layout || compConfig->speciesMask != 0xFFFF));
         if (!strcmp(key, "run_indoors")) return gpField && gameCode.size() == 4 && gameCode[0] == 'B'; // (Emerald and FireRed's engines)
         if (!strcmp(key, "wild_encounters")) return gpField && gpWild;
-        if (!strcmp(key, "shiny_odds")) return EnemyParty() != 0;
+        if (!strcmp(key, "shiny_odds") || !strcmp(key, "shiny_alert")) return EnemyParty() != 0;
         if (!strcmp(key, "day_night")) return pkWide && gpField;
         if (!strcmp(key, "fly_on") || !strcmp(key, "flight_clouds")) return flightRec != nullptr;
         if (!strcmp(key, "follower")) return pkWide && gpField && compConfig;
@@ -2119,8 +2307,132 @@ struct App
     uint32_t EnemyParty() const
     {
         if (!compConfig || gameCode.size() < 3) return 0;
+        // (A hack's own: where it was found, and none where its Pokemon aren't these games' struct.)
+        if (compConfig->sha1)
+        {
+            if (compConfig->layout || compConfig->speciesMask != 0xFFFF) return 0;
+            if (compConfig->enemyParty) return compConfig->enemyParty;
+        }
         const std::string f = gameCode.substr(0, 3);
         return f == "AXV" || f == "AXP" ? compConfig->party + 0x260 : f == "BPE" ? compConfig->party + 0x258 : f == "BPR" || f == "BPG" ? compConfig->party - 0x258 : 0;
+    }
+    // EXP SHARE's every frame: both flanks' bits in gSentPokesToOpponent set to the party slots that hold a Pokemon,
+    // not an egg, with HP left (each record's flags byte and HP are plain, not encrypted).
+    void ExpShareFrame()
+    {
+        if (!gpExp.sentPokes || !GameplayOffered("exp_share")) return;
+        const std::string mode = set.Get("exp_share");
+        if (mode != "1" && mode != "2") return;
+        uint8_t mask = 0;
+        for (int i = 0; i < 6; i++)
+        {
+            const uint32_t m = compConfig->party + 100 * (uint32_t)i;
+            const uint8_t f = (uint8_t)core->busRead8(core, m + 0x13);
+            if ((f & 2) && !(f & 4) && core->busRead16(core, m + 0x56) != 0) mask |= (uint8_t)(1 << i);
+        }
+        if (!mask) return;
+        for (uint32_t k = 0; k < 2; k++)
+            if ((uint8_t)core->busRead8(core, gpExp.sentPokes + k) != mask) core->busWrite8(core, gpExp.sentPokes + k, mask);
+    }
+    // SHINY ALERT: once a battle, a message when the foe's first Pokemon is shiny (its personality and its trainer's ID,
+    // both plain at the start of the record; read again while SHINY ODDS may still be changing it).
+    // ITEM POPUPS (after PokeDaisy's item toast): the bag's totals by item, twice a second; a gain is announced. A bag
+    // read empty, a stack over 999 or more than 6 items changed at once (a load, a box of items moved) is not a gain.
+    std::map<int, int> itemSeen;
+    bool itemSeenOk = false;
+    int itemPopupTick = 0;
+    void ItemPopupFrame()
+    {
+        if (!compConfig || !core || ++itemPopupTick % 30) return;
+        if (set.Get("item_popups") == "0") { itemSeenOk = false; return; }
+        const GbaCompanion::Snapshot s = GbaCompanion::Take(*compConfig, [&](uint32_t at, uint32_t n, uint8_t* out) {
+            const bool ram = (at >= 0x02000000u && at + n <= 0x02040000u) || (at >= 0x03000000u && at + n <= 0x03008000u) ||
+                             (at >= 0x08000000u && at + n <= 0x08000000u + dexRom.size());
+            if (!ram) return false;
+            for (uint32_t i = 0; i < n; i++) out[i] = (uint8_t)core->busRead8(core, at + i);
+            return true;
+        });
+        std::map<int, int> now;
+        bool big = false;
+        for (const auto& p : s.pockets)
+            for (const auto& it : p.second)
+                if (it.id > 0 && it.quantity > 0) { now[it.id] += it.quantity; if (it.quantity > 999) big = true; }
+        const bool ok = !now.empty() && !big;
+        if (ok && itemSeenOk)
+        {
+            std::map<int, int> all = now;
+            for (const auto& b : itemSeen) all[b.first] += 0;
+            int changed = 0;
+            std::string msg;
+            for (const auto& a : all)
+            {
+                const auto was = itemSeen.find(a.first);
+                const int before = was == itemSeen.end() ? 0 : was->second, after = now.count(a.first) ? now[a.first] : 0;
+                if (before == after) continue;
+                changed++;
+                if (after > before && msg.empty()) LoadDex(); // (the item names; ReadCompanion loads them too)
+                if (after > before)
+                    msg += (msg.empty() ? "OBTAINED " : ", ") + ItemName(a.first) + (after - before > 1 ? " x" + std::to_string(after - before) : std::string());
+            }
+            if (changed <= 6 && !msg.empty()) Toast(msg, 3000);
+        }
+        itemSeen = now;
+        itemSeenOk = ok;
+    }
+    // LEVEL CAP: the top level of each gym leader's team in badge order, then the Champion's (with all eight badges);
+    // the original games' (FireRed and LeafGreen, Emerald, Ruby and Sapphire, any language), a known hack none.
+    const int* CapLevels() const
+    {
+        static const int frlg[9] = { 14, 21, 24, 29, 43, 43, 47, 50, 63 }, em[9] = { 15, 19, 24, 29, 31, 33, 42, 46, 58 },
+                         rs[9] = { 15, 18, 23, 28, 31, 34, 42, 43, 58 };
+        if (!compConfig || compConfig->sha1 || gameCode.size() != 4) return nullptr;
+        const std::string g = gameCode.substr(0, 3);
+        return g == "BPR" || g == "BPG" ? frlg : g == "BPE" ? em : g == "AXV" || g == "AXP" ? rs : nullptr;
+    }
+    // Badges in the save: FLAG_BADGE01_GET to 08 in SaveBlock1's flags (-1: not readable now).
+    int Badges() const
+    {
+        if (!compConfig || !core || gameCode.size() != 4) return -1;
+        const std::string g = gameCode.substr(0, 3);
+        const uint32_t flags = g == "BPE" ? 0x1270 : g == "AXV" || g == "AXP" ? 0x1220 : 0xEE0;
+        const int first = g == "BPE" ? 0x867 : g == "AXV" || g == "AXP" ? 0x807 : 0x820;
+        const uint32_t sb1 = compConfig->staticSaveBlocks ? compConfig->saveBlock1 : core->busRead32(core, compConfig->saveBlock1);
+        if (sb1 < 0x02000000 || sb1 > 0x0203F000) return -1;
+        int n = 0;
+        for (int f = first; f < first + 8; f++) n += core->busRead8(core, sb1 + flags + f / 8) >> (f % 8) & 1;
+        return n;
+    }
+    void LevelCapFrame()
+    {
+        if (gpCap.empty() || ++gpCapTick % 60) return;
+        int want = 0;
+        if (set.Get("level_cap") == "1" && GameplayOffered("level_cap"))
+        {
+            const int b = Badges();
+            if (b >= 0) want = CapLevels()[std::min(b, 8)];
+        }
+        if (want == gpCapOn) return;
+        for (const auto& w : want ? GbaGameplay::LevelCapWrites(gpCap, want) : GbaGameplay::LevelCapWrites(gpCap, 100))
+            for (size_t k = 0; k < w.value.size(); k++) core->rawWrite8(core, w.addr + (uint32_t)k, -1, want ? w.value[k] : w.orig[k]);
+        fprintf(stderr, "[gba] level cap: %d (badges %d)\n", want, Badges());
+        gpCapOn = want;
+    }
+    uint32_t shinyAlertPid = 0; bool shinyAlerted = false;
+    void ShinyAlertFrame()
+    {
+        const uint32_t enemy = EnemyParty();
+        if (!enemy || set.Get("shiny_alert") == "0") return;
+        if (!(core->busRead8(core, compConfig->gMain + compConfig->inBattleOff) & 2)) { shinyAlerted = false; shinyAlertPid = 0; return; }
+        if (shinyAlerted) return;
+        const uint32_t pid = core->busRead32(core, enemy), ot = core->busRead32(core, enemy + 4);
+        if ((!pid && !ot) || pid == shinyAlertPid) return;
+        shinyAlertPid = pid;
+        if (((ot >> 16) ^ (ot & 0xFFFF) ^ (pid >> 16) ^ (pid & 0xFFFF)) < 8)
+        {
+            shinyAlerted = true;
+            Toast("A SHINY POKEMON!", 4000);
+            fprintf(stderr, "[gba] shiny alert: %08x\n", pid);
+        }
     }
     void ShinyFrame()
     {
@@ -2294,7 +2606,7 @@ struct App
         if (sc != PK_WIDE_SCENE_FIELD && sc != PK_WIDE_SCENE_TEXT) return;
         const uint32_t sb1 = compConfig->staticSaveBlocks ? compConfig->saveBlock1 : core->busRead32(core, compConfig->saveBlock1);
         if (sb1 < 0x02000000 || sb1 >= 0x02040000) return;
-        Explore(core->busRead8(core, sb1 + 4), core->busRead8(core, sb1 + 5));
+        Explore(core->busRead8(core, sb1 + compConfig->locationOff), core->busRead8(core, sb1 + compConfig->locationOff + 1));
         if (exploredDirty && SDL_GetTicks() - exploredSavedAt > 10000) ExploredSave();
     }
     // A save from before the record: the towns the Fly map lists as visited, and the maps beside each, count as seen.
@@ -2541,6 +2853,7 @@ struct App
     std::string ItemName(int id) { const std::string n = dex.ItemName(id); return n.empty() ? "Item " + std::to_string(id) : DexTitle(n); }
     void ItemDone(GbaItems::Result r, const std::string& done)
     {
+        itemSeenOk = false; // (FullDex's own bag change: no ITEM POPUPS card for it.)
         Toast(r == GbaItems::USED || r == GbaItems::GIVEN || r == GbaItems::TAKEN ? done : std::string(GbaItems::Why(r)), 2500);
         ReadCompanion();
     }
@@ -2844,26 +3157,56 @@ struct App
             it.kind = LINK;
             if (l == "WITHDRAW") { it.label = "Take into your party"; it.icon = IC_PEOPLE; }
             else if (l == "TAKE ITEM") { it.label = "Take its " + (partyPick >= 0 && partyPick < (int)comp.party.size() ? DexTitle(dex.ItemName(comp.party[partyPick].item)) : std::string("item")); it.icon = IC_LOAD; }
-            else if (l == "DEPOSIT") { it.label = "Put in " + BoxName(boxes.CurrentBox()); it.icon = IC_LOAD; if (boxList.empty()) boxList = boxes.Read(); it.label = "Put in " + BoxName(boxes.CurrentBox()); }
+            else if (l == "DEPOSIT")
+            {
+                // (Into the box the PC is on; a box whose name can't be read, by its number.)
+                if (boxList.empty()) boxList = boxes.Read();
+                const int cur = boxes.CurrentBox();
+                const std::string bn = BoxName(cur);
+                it.label = "Put in " + (!bn.empty() ? bn : "Box " + std::to_string(std::max(cur, 0) + 1));
+                it.icon = IC_LOAD;
+            }
             else if (l.rfind("SWAP ", 0) == 0)
             {
                 const int ps = std::atoi(l.c_str() + 5);
                 it.label = "Swap with " + (ps < (int)comp.party.size() ? MonCardFor(ps).name : std::string("?"));
                 it.icon = IC_FAST;
             }
+            else if (l.rfind("ADVICE ", 0) == 0)
+            {
+                // (MOVE ADVICE: one of its next moves, or a TM in the bag, and whether to learn it.)
+                const size_t k = (size_t)std::atoi(l.c_str() + 7);
+                if (k >= adviceRows.size()) continue;
+                it.label = adviceRows[k].label; it.value = adviceRows[k].value; it.sub = adviceRows[k].sub;
+                it.kind = PLAIN; it.info = true; it.icon = IC_INFO;
+                g.tall = true; // (a line under each: why)
+            }
             else continue;
-            if (!g.mons.empty()) it.monCard = 0;
+            // (Its card beside each row, headed by its name rather than the row's.)
+            if (!g.mons.empty()) { it.monCard = 0; it.cardName = g.mons[0].name; }
             put(it, i);
         }
     }
     // FLY ON > ANY POKEMON: the National Pokedex number picked (Charizard to begin with).
     int FlyMonChosen() const { const int n = std::atoi(set.Get("fly_on_mon").c_str()); return n >= 1 && n <= 493 ? n : 6; }
     // A Pokemon's name by National Pokedex number: the game's own up to #386, then the Sinnoh ones'.
+    // The Pokedex read from the ROM, once; a game with the Fairy type (a hack with the newer Pokemon) takes the type
+    // chart that has it.
+    void LoadDex()
+    {
+        if (dexTried) return;
+        dexTried = true;
+        dex.Load(dexRom);
+        CompanionTypes::fairy = dex.Ready() && dex.Fairy();
+        if (CompanionTypes::fairy) CompanionTypes::romChart = CompanionTypes::ModernChart();
+        else CompanionTypes::romChart.clear();
+    }
     std::string MonName(int national)
     {
-        if (national > 386) return SinnohNames::Name(national);
-        if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+        // (A hack's own Pokemon past Deoxys by its own names; these games' none, so the fourth generation's.)
+        LoadDex();
         const std::string n = dex.Ready() ? dex.Name(dex.Species(national)) : std::string();
+        if (n.empty() && national > 386) return SinnohNames::Name(national);
         return n.empty() ? std::string() : DexTitle(n);
     }
     // FLY ON's preview: the Pokemon as it will carry you (HeartGold's sprite facing you, or Emerald's own), ARGB; kept.
@@ -2959,7 +3302,7 @@ struct App
         }
         if (iconTable < 0x08000000u || national <= 0) return false;
         // (The game's own species number for the National Pokedex one.)
-        if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+        LoadDex();
         int sp = 0;
         if (dex.Ready()) { for (int i = 1; i < std::min(dex.count + 1, iconCount) && !sp; i++) if (dex.Dex(i) == national) sp = i; }
         else if (national <= 251) sp = national;
@@ -3007,7 +3350,7 @@ struct App
     std::vector<char> hgssHas;
     std::vector<int> FlyMonList()
     {
-        if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+        LoadDex();
         std::vector<int> out;
         if (followState == 2 && follow && hgssHas.empty())
         {
@@ -3068,11 +3411,11 @@ struct App
             else if (compConfig && slot >= 0)
             {
                 uint8_t m[100];
-                for (int i = 0; i < 100; i++) m[i] = (uint8_t)core->busRead8(core, compConfig->party + (uint32_t)slot * 100 + (uint32_t)i);
+                for (int i = 0; i < compConfig->monSize; i++) m[i] = (uint8_t)core->busRead8(core, compConfig->party + (uint32_t)(slot * compConfig->monSize + i));
                 GbaCompanion::Mon mon;
-                if (GbaCompanion::Decode(m, mon) && !mon.egg && mon.species)
+                if (GbaCompanion::DecodeMon(m, mon, *compConfig) && !mon.egg && mon.species)
                 {
-                    if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+                    LoadDex();
                     national = dex.Ready() ? dex.Dex(mon.species) : (mon.species <= 251 ? mon.species : 0);
                     shiny = ((mon.otId >> 16) ^ (mon.otId & 0xFFFF) ^ (mon.personality >> 16) ^ (mon.personality & 0xFFFF)) < 8;
                 }
@@ -3276,7 +3619,7 @@ struct App
             fclose(l);
         }
         if (gf != goAt && gf != pageAt) return;
-        if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+        LoadDex();
         flyT = fly.Now();
         if (FILE* l = fopen("fly-log.txt", "a"))
         {
@@ -3349,12 +3692,12 @@ struct App
             if (followTick++ % 30 == 0)
             {
                 uint8_t m[100];
-                for (int i = 0; i < 100; i++) m[i] = (uint8_t)core->busRead8(core, compConfig->party + i);
+                for (int i = 0; i < compConfig->monSize; i++) m[i] = (uint8_t)core->busRead8(core, compConfig->party + (uint32_t)i);
                 GbaCompanion::Mon lead;
                 int national = 0;
-                if (GbaCompanion::Decode(m, lead) && !lead.egg && lead.species)
+                if (GbaCompanion::DecodeMon(m, lead, *compConfig) && !lead.egg && lead.species)
                 {
-                    if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+                    LoadDex();
                     national = dex.Ready() ? dex.Dex(lead.species) : (lead.species <= 251 ? lead.species : 0);
                 }
                 const bool shiny = ((lead.otId >> 16) ^ (lead.otId & 0xFFFF) ^ (lead.personality >> 16) ^ (lead.personality & 0xFFFF)) < 8;
@@ -3438,6 +3781,8 @@ struct App
         };
         put(gpText, set.Get("instant_text") == "1", gpTextOn);
         put(gpTms, set.Get("reusable_tms") == "1", gpTmsOn);
+        put(gpExp.full, set.Get("exp_share") == "2", gpExpFullOn);
+        put(gpHm, set.Get("no_hms") == "1", gpHmOn);
     }
     void SettingsPageInput(const MenuIn& in)
     {
@@ -3496,7 +3841,7 @@ struct App
         }
         if (!strcmp(s.key, "volume")) SetVolume();
         if (!strcmp(s.key, "fast_lock")) fastToggle = set.Get("fast_lock") == "1";
-        if (!strcmp(s.key, "instant_text") || !strcmp(s.key, "reusable_tms")) ApplyGameplay();
+        if (!strcmp(s.key, "instant_text") || !strcmp(s.key, "reusable_tms") || !strcmp(s.key, "exp_share") || !strcmp(s.key, "no_hms")) ApplyGameplay();
         pause.items[i].value = set.Shown(s);
     }
 #endif
@@ -3617,7 +3962,8 @@ struct App
         if (!level.empty())
         {
             rows.push_back({ "#LEARNS BY LEVEL", "level" });
-            for (const auto& l : level) rows.push_back({ DexTitle(dex.Move(l.move)), "Lv " + std::to_string(std::max(1, l.level)) });
+            // (Level 0: a hack's move learned on evolving, as the newer games show it.)
+            for (const auto& l : level) rows.push_back({ DexTitle(dex.Move(l.move)), l.level == 0 ? std::string("Evo") : "Lv " + std::to_string(l.level) });
         }
         const auto machines = dex.Machines(dexSpecies);
         if (!machines.empty())
@@ -3637,7 +3983,7 @@ struct App
     // pictures from the ROM (gba_dex.h, which COMPANION loads too for names and places).
     void ReadCompanion()
     {
-        if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+        LoadDex();
         comp = GbaCompanion::Snapshot();
         compPics.clear();
         if (!compConfig || !core) return;
@@ -3664,6 +4010,71 @@ struct App
     std::vector<uint32_t> foeSeen;
     std::vector<int> battleRowTeam;              // (BATTLE INFO's rows: the foe's team slot of each, -2 unseen, -1 not a team row)
     std::vector<GbaDex::Picture> foeTeamPics;   // (personalities of the foe's team seen out this battle; the first one out first)
+    // MOVE ADVICE (after PokeDaisy's): a party Pokemon's next level-up moves (at most 4, its own level's too) and the
+    // TMs and HMs in the bag it can learn, each with the advice (move_advice.h). Only where the game keeps the
+    // original games' move data (MoveBattle).
+    struct AdviceRow { std::string label, value, sub; };
+    std::vector<AdviceRow> adviceRows;
+    std::string adviceKey; // (what the rows were worked out for: the page is built again every frame)
+    void BuildAdvice(int slot)
+    {
+        if (set.Get("move_advice") == "0" || slot < 0 || slot >= (int)comp.party.size()) { adviceRows.clear(); adviceKey.clear(); return; }
+        {
+            const GbaCompanion::Mon& k = comp.party[slot];
+            std::string key = std::to_string(slot) + "|" + std::to_string(k.species) + "|" + std::to_string(k.level) + "|" + std::to_string((int)k.egg) + "|" + std::to_string(k.stats[1]) + "|" + std::to_string(k.stats[4]);
+            for (int j = 0; j < 4; j++) key += "|" + std::to_string(k.moves[j]);
+            for (const auto& p : comp.pockets) for (const auto& it : p.second) if (it.id >= 289 && it.id <= 346) key += "," + std::to_string(it.id);
+            if (key == adviceKey) return;
+            adviceKey = key;
+        }
+        adviceRows.clear();
+        LoadDex();
+        const GbaCompanion::Mon& m = comp.party[slot];
+        if (m.egg || !m.species || !dex.MoveBattle(1).ok) { fprintf(stderr, "[gba] move advice: none (egg %d, species %d, move data %d)\n", (int)m.egg, m.species, (int)dex.MoveBattle(1).ok); return; }
+        MoveAdvice::Advisor a;
+        a.data = [this](int id) {
+            const auto b = dex.MoveBattle(id);
+            MoveAdvice::MoveData o;
+            o.ok = b.ok; o.effect = b.effect; o.power = b.power; o.type = b.type; o.accuracy = b.accuracy; o.chance = b.chance; o.priority = b.priority;
+            return o;
+        };
+        const GbaDex::Stats st = dex.Get(m.species);
+        MoveAdvice::Mon am;
+        am.types.push_back(st.type1);
+        if (st.type2 != st.type1) am.types.push_back(st.type2);
+        am.attack = m.stats[1]; am.spAttack = m.stats[4]; am.level = m.level;
+        for (int k = 0; k < 4; k++) if (m.moves[k]) am.moves.push_back(m.moves[k]);
+        std::vector<std::pair<int, std::string>> moves; // (the move, and where it comes from)
+        auto listed = [&](int mv) { return std::find(am.moves.begin(), am.moves.end(), mv) != am.moves.end() ||
+                                           std::any_of(moves.begin(), moves.end(), [&](const std::pair<int, std::string>& p) { return p.first == mv; }); };
+        int upcoming = 0;
+        for (const auto& l : dex.LevelMoves(m.species))
+            if (l.level >= m.level && l.move && !listed(l.move) && upcoming < 4) { moves.push_back({ l.move, "Lv " + std::to_string(l.level) }); upcoming++; }
+        std::set<std::string> tms;
+        for (const auto& p : comp.pockets)
+            for (const auto& it : p.second)
+                if (it.id >= 289 && it.id <= 346)
+                {
+                    char label[8];
+                    snprintf(label, sizeof label, it.id - 289 < 50 ? "TM%02d" : "HM%02d", it.id - 289 < 50 ? it.id - 288 : it.id - 338);
+                    tms.insert(label);
+                }
+        for (const auto& t : dex.Machines(m.species))
+            if (tms.count(t.first) && !listed(t.second)) moves.push_back({ t.second, t.first });
+        fprintf(stderr, "[gba] move advice: %zu moves to look at (level %d, %zu known)\n", moves.size(), m.level, am.moves.size());
+        for (const auto& mv : moves)
+        {
+            const MoveAdvice::Advice adv = a.Advise(am, mv.first);
+            if (adv.verdict == MoveAdvice::UNKNOWN || adv.verdict == MoveAdvice::KNOWN) continue;
+            AdviceRow r;
+            r.label = DexTitle(dex.Move(mv.first)) + "  \xC2\xB7  " + mv.second;
+            r.value = adv.verdict == MoveAdvice::REPLACE ? UiLang::F("FORGET {0}", { DexTitle(dex.Move(adv.forget)) })
+                                                         : UiLang::Tr(adv.verdict == MoveAdvice::SKIP ? "SKIP" : "LEARN");
+            r.sub = adv.why;
+            adviceRows.push_back(r);
+            fprintf(stderr, "[gba] move advice: %s %s (%s)\n", r.label.c_str(), r.value.c_str(), r.sub.c_str());
+        }
+    }
     GbaGlass::MonCard MonCardFor(int i)
     {
         return MonCardOf(comp.party[i], i < (int)compPics.size() && compPics[i].Ready() ? &compPics[i] : nullptr);
@@ -3674,14 +4085,16 @@ struct App
         const GbaDex::Stats st = dex.Get(m.species);
         std::string nick = GbaDex::Text((const uint8_t*)m.nickname.data(), m.nickname.size());
         while (!nick.empty() && nick.back() == ' ') nick.pop_back();
-        c.name = m.egg ? std::string("Egg") : DexTitle(nick.empty() ? dex.Name(m.species) : nick);
+        // (EGG PREVIEW, after PokeDaisy's: an egg's card shows what will hatch, its stats and moves as the game keeps them.)
+        const bool preview = m.egg && m.species && set.Get("egg_preview") != "0";
+        c.name = preview ? UiLang::F("Egg: {0}", { DexTitle(dex.Name(m.species)) }) : m.egg ? std::string("Egg") : DexTitle(nick.empty() ? dex.Name(m.species) : nick);
         c.item = m.item ? DexTitle(dex.ItemName(m.item)) : std::string();
         static const char* const natures[25] = { "Hardy", "Lonely", "Brave", "Adamant", "Naughty", "Bold", "Docile", "Relaxed", "Impish", "Lax", "Timid", "Hasty", "Serious", "Jolly",
                                                  "Naive", "Modest", "Mild", "Quiet", "Bashful", "Rash", "Calm", "Gentle", "Sassy", "Careful", "Quirky" };
         c.nature = natures[m.personality % 25];
         const int ability = m.abilityBit && st.ability2 ? st.ability2 : st.ability1;
         if (ability && dex.Readable(dex.Ability(ability))) c.ability = DexTitle(dex.Ability(ability));
-        c.level = m.level; c.hp = m.hp; c.maxHp = m.maxHp; c.egg = m.egg;
+        c.level = m.level; c.hp = m.hp; c.maxHp = m.maxHp; c.egg = m.egg && !preview;
         // (Status as the DS cards take it: sleep turns in the low bits, then poison, burn, freeze,
         // paralysis, bad poison, as Generation 3 keeps it too.)
         c.status = (int)m.status;
@@ -3693,7 +4106,7 @@ struct App
             const int base = dex.MovePp(m.moves[k]), bonus = m.ppBonuses >> (k * 2) & 3;
             c.moves.push_back({ DexTitle(dex.Move(m.moves[k])), dex.MoveType(m.moves[k]), m.pp[k], base + base * bonus / 5 });
         }
-        if (pic && !m.egg) { c.icon = pic->pixels; c.iconW = pic->width; c.iconH = pic->height; }
+        if (pic && (!m.egg || preview)) { c.icon = pic->pixels; c.iconW = pic->width; c.iconH = pic->height; }
         return c;
     }
     std::vector<std::pair<std::string, std::string>> BagRows()
@@ -3840,7 +4253,7 @@ struct App
         {
             if (ItemsInput(in)) return;
         }
-        if (pausePage == P_BOXES || pausePage == P_BOXMON || pausePage == P_PARTYMON || (pausePage == P_PARTY && in.accept && (boxes.Supported() || items.Supported())))
+        if (pausePage == P_BOXES || pausePage == P_BOXMON || pausePage == P_PARTYMON || (pausePage == P_PARTY && in.accept && (boxes.Supported() || items.Supported() || set.Get("move_advice") != "0")))
         {
             if (BoxesInput(in)) return;
         }
@@ -3892,7 +4305,7 @@ struct App
         else if (item == "GUIDE") { if (!guideShown.empty()) GoPage(P_GUIDE, ""); }
         else if (item == "FLY")
         {
-            if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+            LoadDex();
             flyT = fly.Now();
             if (set.Get("fly_on") == "pokemon" && followState == 0) FollowFind();
             if (flyT.result != GbaFly::OK) Toast(GbaFly::Why(flyT.result), 3000);
@@ -3901,10 +4314,50 @@ struct App
         }
         else if (item == "BACK") GoPage(P_ROOT, "COMPANION");
     }
+    void DexTypingOff()
+    {
+        if (!dexTyping) return;
+        dexTyping = false;
+        SDL_StopTextInput();
+        BuildPause();
+    }
+    void PopDexChar()
+    {
+        if (dexQuery.empty()) return;
+        dexQuery.pop_back();
+        while (!dexQuery.empty() && ((unsigned char)dexQuery.back() & 0xC0) == 0x80) dexQuery.pop_back();
+        BuildPause();
+    }
+    static const std::vector<const char*>& DexKeyRows()
+    {
+        static const std::vector<const char*> rows = { "1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM" };
+        return rows;
+    }
+    // POKEDEX's SEARCH keyboard: a key typed, SPACE, DELETE, or SEARCH (the list, on its first match).
+    // A keyboard's own keys type too; Enter on it is SEARCH, Backspace DELETE.
+    void DexKeysInput(const MenuIn& in)
+    {
+        auto done = [&]() {
+            DexTypingOff();
+            pausePage = P_DEX;
+            BuildPause();
+            pause.selected = dexRows.size() > 1 ? 1 : 0;
+        };
+        if (in.erase) { PopDexChar(); return; }
+        if (in.submit) { done(); return; }
+        if (in.back) { DexTypingOff(); pausePage = P_DEX; BuildPause(); pause.selected = 0; return; }
+        if (!in.accept || pause.selected < 0 || pause.selected >= (int)pause.items.size()) return;
+        const std::string l = pause.items[pause.selected].label;
+        if (l == "Search") { done(); return; }
+        if (l == "Delete") { PopDexChar(); return; }
+        if (dexQuery.size() < 24) dexQuery += l == "Space" ? std::string(" ") : l;
+        BuildPause();
+    }
     // POKEDEX's pages: A on a row opens its entry; B goes back (the entry to the list, on its row).
     void DexInput(const MenuIn& in)
     {
-        if (in.menu) { Resume(); return; }
+        if (in.menu) { DexTypingOff(); Resume(); return; }
+        if (pausePage == P_DEXKEYS) { DexKeysInput(in); return; }
         if (pausePage == P_DEXENTRY)
         {
             if (in.back)
@@ -3915,8 +4368,27 @@ struct App
             }
             return;
         }
-        if (in.back) { GoPage(P_ROOT, "POKEDEX"); return; }
-        if (!in.accept || pause.selected < 0 || pause.selected >= (int)dexRows.size()) return;
+        if (in.back)
+        {
+            // (B first clears a search, then goes back.)
+            if (!dexQuery.empty()) { dexQuery.clear(); BuildPause(); pause.selected = 0; return; }
+            GoPage(P_ROOT, "POKEDEX");
+            return;
+        }
+        if (in.accept && pause.selected == 0)
+        {
+            // (SEARCH: the keyboard page, on its first key; a keyboard's own keys type there too. Not
+            // Android's own keyboard, which would cover it.)
+            dexTyping = true;
+#if !defined(__ANDROID__)
+            SDL_StartTextInput();
+#endif
+            pausePage = P_DEXKEYS;
+            BuildPause();
+            pause.selected = 0;
+            return;
+        }
+        if (!in.accept || pause.selected <= 0 || pause.selected >= (int)dexRows.size()) return;
         dexSpecies = dexRows[pause.selected];
         GoPage(P_DEXENTRY, "");
     }
@@ -3932,6 +4404,7 @@ struct App
     void ResetGame()
     {
         core->reset(core);
+        shiny.Reset();
         pk_wide_reset();
         camera.Reset();
 #ifdef GBAW_CHEATS
@@ -3993,10 +4466,10 @@ struct App
         using namespace GbaGlass;
         static const struct { const char* key; int icon; } icons[] = {
             { "widescreen", IC_RATIO }, { "fullscreen", IC_FULLSCREEN }, { "scaling", IC_EXPAND }, { "hd_filter", IC_SPARKLE },
-            { "lcd", IC_GRID }, { "colour", IC_MONITOR }, { "zoom", IC_EXPAND }, { "zoom_text", IC_EXPAND }, { "show_fps", IC_GAUGE }, { "volume", IC_SPEAKER }, { "ff_mute", IC_FAST },
+            { "lcd", IC_GRID }, { "colour", IC_MONITOR }, { "zoom", IC_EXPAND }, { "zoom_text", IC_EXPAND }, { "repel_prompt", IC_INFO }, { "show_fps", IC_GAUGE }, { "volume", IC_SPEAKER }, { "ff_mute", IC_FAST },
             { "gba_start", IC_PAD }, { "buttons", IC_PAD }, { "ff_speed", IC_FAST }, { "fast_button", IC_FAST }, { "fast_lock", IC_FAST },
             { "auto_state", IC_SAVE }, { "auto_resume", IC_LOAD },
-            { "instant_text", IC_INFO }, { "reusable_tms", IC_CHIP }, { "run_indoors", IC_FAST }, { "wild_encounters", IC_GLOBE }, { "shiny_odds", IC_SPARKLE }, { "battle_speed", IC_FAST }, { "text_speed", IC_FAST }, { "bike_speed", IC_FAST }, { "surf_speed", IC_FAST }, { "day_night", IC_SPARKLE }, { "follower", IC_POKEBALL }, { "nav_style", IC_GRID } };
+            { "instant_text", IC_INFO }, { "reusable_tms", IC_CHIP }, { "no_hms", IC_CHIP }, { "exp_share", IC_POKEBALL }, { "shiny_alert", IC_SPARKLE }, { "item_popups", IC_INFO }, { "move_advice", IC_INFO }, { "egg_preview", IC_POKEBALL }, { "level_cap", IC_CHIP }, { "run_indoors", IC_FAST }, { "wild_encounters", IC_GLOBE }, { "shiny_odds", IC_SPARKLE }, { "battle_speed", IC_FAST }, { "text_speed", IC_FAST }, { "bike_speed", IC_FAST }, { "surf_speed", IC_FAST }, { "day_night", IC_SPARKLE }, { "follower", IC_POKEBALL }, { "nav_style", IC_GRID } };
         icon = IC_GEAR;
         for (const auto& i : icons)
             if (!strcmp(i.key, key)) icon = i.icon;
@@ -4236,6 +4709,7 @@ struct App
                 it.value = g.mons[i].egg ? "EGG" : "LV " + std::to_string(g.mons[i].level);
                 it.sub = g.mons[i].egg ? "" : std::to_string(g.mons[i].hp) + " / " + std::to_string(g.mons[i].maxHp) + " HP";
                 it.info = true;
+                it.kind = LINK; // (A opens its page: a plain row takes no A, so only a tap did)
                 it.monCard = i;
                 put(it, i);
             }
@@ -4379,6 +4853,35 @@ struct App
                 put(it, i);
             }
         }
+        else if (pausePage == P_DEXKEYS)
+        {
+            page("SEARCH POKEDEX", IC_SEARCH);
+            g.keyGrid = true;
+            g.keyText = dexQuery;
+            g.keyPrompt = "A Pok\xC3\xA9" "mon's name or number";
+            int i = 0;
+            for (int r = 0; r < (int)DexKeyRows().size(); r++)
+            {
+                const int m = (int)strlen(DexKeyRows()[r]);
+                for (int c = 0; c < m && i < n; c++, i++)
+                {
+                    Item it;
+                    it.label = pause.items[i].label;
+                    it.kind = KEY;
+                    it.keyRow = r; it.keyCol = 10 - m + c * 2; it.keySpan = 2;
+                    put(it, i);
+                }
+            }
+            const int cols[3][2] = { { 0, 8 }, { 8, 6 }, { 14, 6 } };
+            for (int k = 0; k < 3 && i < n; k++, i++)
+            {
+                Item it;
+                it.label = pause.items[i].label;
+                it.kind = KEY;
+                it.keyRow = 4; it.keyCol = cols[k][0]; it.keySpan = cols[k][1];
+                put(it, i);
+            }
+        }
         else if (pausePage == P_DEX || pausePage == P_DEXENTRY)
         {
             // (A settings page: the rows, and the chosen Pokemon's card beside them, as the DS
@@ -4401,6 +4904,12 @@ struct App
                 it.value = pause.items[i].value;
                 it.info = entry;
                 it.kind = entry ? PLAIN : LINK;
+                if (!entry && i == 0)
+                {
+                    it.icon = IC_SEARCH;
+                    it.desc = "Type a Pok\xC3\xA9mon's name or number.";
+                    if (!it.value.empty() && !dexTyping) it.tip = "B clears the search.";
+                }
                 // (The entry's sections: rows whose label starts with "#" head one.)
                 if (entry && !l.empty() && l[0] == '#')
                 {
@@ -4556,6 +5065,29 @@ struct App
                 if (comp.foeParty.size() <= 1) { navCount++; NavSaveCount(); }
             }
         }
+        // (REPEL PROMPT: a Repel wearing off (its steps down to 0) opens the watch on REPEL when the Bag has another.)
+        if (!navOpen) navRepelAsk = false;
+        static long long testRepelAt = -2; static int testRepelSteps = 0;
+        if (testRepelAt == -2) { testRepelAt = -1; if (const char* e = getenv("GBAW_TEST_REPEL")) { int a = -1; sscanf(e, "%d,%d", &a, &testRepelSteps); testRepelAt = a; } }
+        if (testRepelAt >= 0 && (long long)gameFrames >= testRepelAt && items.SetRepelSteps(testRepelSteps))
+        { fprintf(stderr, "[test] repel steps %d at frame %lld\n", testRepelSteps, (long long)gameFrames); testRepelAt = -1; navRepelWas = testRepelSteps; }
+        if (gameFrames % 4 == 0 && items.Supported() && set.Get("repel_prompt") != "0" && set.Get("nav_style") != "off")
+        {
+            const int now = items.RepelSteps();
+            if (now >= 0)
+            {
+                if (navRepelWas > 0 && navRepelWas <= 4 && now == 0) navRepelDue = true;
+                if (now > 0) navRepelDue = false;
+                navRepelWas = now;
+            }
+            // (Due: once its text is closed and the field is free, with another Repel in the Bag.)
+            if (navRepelDue && !navOpen && items.FieldFree())
+            {
+                navRepelDue = false;
+                ReadCompanion();
+                if (NavRepel()) { navOpen = true; navSel = NAV_REPEL; navResetAsk = 0; navKeysWas = keys; navRepelAsk = true; }
+            }
+        }
         if (navToggle)
         {
             navToggle = false;
@@ -4582,13 +5114,13 @@ struct App
     // An app chosen: the page of the pause menu it is (the game paused there), or done at once (REPEL, RESET, ENCOUNTERS).
     void NavUse(int app)
     {
-        auto open = [&](PausePage p) { if (!dexTried) { dexTried = true; dex.Load(dexRom); } navOpen = false; OpenPause(); GoPage(p, ""); navReturn = p; };
+        auto open = [&](PausePage p) { LoadDex(); navOpen = false; OpenPause(); GoPage(p, ""); navReturn = p; };
         auto needCompanion = [&]() { if (!compConfig) Toast("COMPANION ISN'T AVAILABLE FOR THIS GAME"); else ReadCompanion(); return compConfig != nullptr; };
         switch (app)
         {
         case NAV_FLY: // (the Fly page: the towns, and Free Flight)
             if (!fly.Supported()) { Toast("FLY ISN'T AVAILABLE FOR THIS GAME YET"); return; }
-            if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+            LoadDex();
             flyT = fly.Now();
             if (set.Get("fly_on") == "pokemon" && followState == 0) FollowFind();
             if (flyT.result != GbaFly::OK) { Toast(GbaFly::Why(flyT.result), 3000); return; }
@@ -4600,7 +5132,7 @@ struct App
         case NAV_MAP: if (needCompanion()) open(P_PLACE); return;
         case NAV_BAG: if (needCompanion()) open(P_BAG); return;
         case NAV_DEX:
-            if (!dexTried) { dexTried = true; dex.Load(dexRom); }
+            LoadDex();
             if (!dex.Ready() || !dex.count) { Toast("THE POKEDEX ISN'T AVAILABLE FOR THIS GAME"); return; }
             ReadCompanion();
             open(P_DEX);
@@ -4652,7 +5184,8 @@ struct App
             for (int i = 0; i < NAV_APPS; i++) n.dim[i] = NavDim(i);
             if (navResetAsk && SDL_GetTicks() - navResetAsk < 3000) n.label[NAV_RESET] = "A again";
             n.hint = navSel == NAV_COUNT ? std::string("A: ") + (navCountShown ? "HIDE" : "SHOW") + " ON SCREEN   SELECT: SET TO 0   B: CLOSE"
-                   : navSel == NAV_RESET ? "A TWICE: RESET THE GAME   B: CLOSE" : "A: USE   B: CLOSE";
+                   : navSel == NAV_RESET ? "A TWICE: RESET THE GAME   B: CLOSE"
+                   : navSel == NAV_REPEL && navRepelAsk ? "REPEL WORE OFF   A: USE ANOTHER   B: CLOSE" : "A: USE   B: CLOSE";
             px = GbaGlass::NavDraw(n, ow, oh, changed);
         }
         else px = GbaGlass::NavCount(navCount, ow, oh, changed);
@@ -4750,7 +5283,7 @@ struct App
             HubPageInput(in);
             return;
         }
-        if (pausePage == P_DEX || pausePage == P_DEXENTRY)
+        if (pausePage == P_DEX || pausePage == P_DEXENTRY || pausePage == P_DEXKEYS)
         {
             DexInput(in);
             return;
@@ -4884,7 +5417,7 @@ struct App
         if (item == "POKEDEX")
         {
             // (Read from the ROM the first time; a game whose tables aren't found has none.)
-            if (!dexTried) { dexTried = true; dex.Load(dexRom); fprintf(stderr, "[gba] pokedex: %d species%s\n", dex.count, dex.Ready() ? "" : " (not found)"); }
+            if (!dexTried) { LoadDex(); fprintf(stderr, "[gba] pokedex: %d species%s\n", dex.count, dex.Ready() ? "" : " (not found)"); }
             if (!dex.Ready() || !dex.count) { Toast("THE POKEDEX ISN'T AVAILABLE FOR THIS GAME"); return; }
             ReadCompanion(); // (seen and caught)
             GoPage(P_DEX, "");
@@ -4944,6 +5477,7 @@ struct App
         else if (item == "RESET GAME")
         {
             core->reset(core);
+            shiny.Reset();
             pk_wide_reset();
             camera.Reset();
 #ifdef GBAW_CHEATS
@@ -5680,14 +6214,18 @@ struct App
                 case SDL_SCANCODE_RETURN:
                 case SDL_SCANCODE_KP_ENTER:
                 case SDL_SCANCODE_X:
-                    if (!e.key.repeat) in.accept = true;
+                    if (e.key.repeat || (sc == SDL_SCANCODE_X && TypingNow())) break;
+                    if (dexTyping && sc != SDL_SCANCODE_X) in.submit = true; // (the keyboard's Enter: SEARCH)
+                    else in.accept = true;
                     break;
                 case SDL_SCANCODE_Z:
-                    if (!e.key.repeat) in.back = true;
+                    if (!e.key.repeat && !TypingNow()) in.back = true;
                     break;
                 case SDL_SCANCODE_BACKSPACE:
                     if (!e.key.repeat)
                     {
+                        if (dexTyping) in.erase = true;
+                        else
 #ifdef GBAW_EMBEDDED
                         if (typing) in.erase = true;
                         else
@@ -5703,10 +6241,10 @@ struct App
                     if (!e.key.repeat) (screen == LIST ? in.escape : in.menu) = true;
 #endif
                     break;
-                case SDL_SCANCODE_H: in.settings = true; break;
-                case SDL_SCANCODE_O: in.folder = true; break;
+                case SDL_SCANCODE_H: if (!TypingNow()) in.settings = true; break;
+                case SDL_SCANCODE_O: if (!TypingNow()) in.folder = true; break;
                 case SDL_SCANCODE_R:
-                    if (screen == LIST) Rescan();
+                    if (screen == LIST && !TypingNow()) Rescan();
                     break;
                 case SDL_SCANCODE_F11: ToggleFullscreen(); break;
                 case SDL_SCANCODE_C:
@@ -5717,6 +6255,15 @@ struct App
                 break;
             }
             case SDL_TEXTINPUT:
+#ifdef GBAW_EMBEDDED
+                if (dexTyping && pausePage == P_DEXKEYS)
+                {
+                    // (Capitals, as the keyboard's keys type.)
+                    for (const char* t = e.text.text; *t; t++) if (dexQuery.size() < 24) dexQuery += (char)std::toupper((unsigned char)*t);
+                    BuildPause();
+                    break;
+                }
+#endif
 #ifdef GBAW_EMBEDDED
                 if (typing)
                 {
@@ -6107,6 +6654,7 @@ struct App
         int perFrame = 1; // pictures for each GBA frame
         const bool canLock = realTime && !getenv("GBAW_TEST_CLOCK");
         bool lockToVsync = false;
+        PresentClock presentClock;
         int vsyncCount = 0, lastEven = 0;
         if (realTime) Note("screen %d Hz", refresh);
         Uint64 vsyncCheckStart = SDL_GetPerformanceCounter();
@@ -6186,7 +6734,13 @@ struct App
                     // (Fast forward switched on, by the Toggle button or the menu, stays on whatever
                     // is pressed, as in the DS games (#111, #156): the quarter second at normal speed is
                     // for fast forward held on its button, where a quick tap in a menu moved twice.)
-                    if (speed > 1 && dirs && !fastToggle && SDL_GetTicks() - tapSince < 250) speed = 1;
+                    // (Walking in the overworld with nothing open: the games don't repeat a direction
+                    // there, so fast forward stays on, as in the DS games (Discord: it dropped out for a
+                    // moment at every turn). Menus, text, battles and games it can't read keep the rule.)
+                    const bool freeWalk = gpField && (gpState & PK_FIELD_KNOWN) &&
+                        !(gpState & (PK_FIELD_LOCKED | PK_FIELD_BATTLE | PK_FIELD_TEXT | PK_FIELD_WINDOW)) && fly.OnField();
+                    tapSlow = speed > 1 && dirs && !fastToggle && !freeWalk && SDL_GetTicks() - tapSince < 250;
+                    if (tapSlow) speed = 1;
                 }
                 for (int i = 0; i < run * speed; i++) RunFrame(true, speed > 1, i == run * speed - 1);
                 if (run > 0) { SceneFrame(); FogFrame(); DayNightFrame(); FollowerFrame(); }
@@ -6203,15 +6757,36 @@ struct App
             }
 #endif
             Draw();
+#ifdef GBAW_EMBEDDED
+            SecondFrame();
+#endif
             if (testMode) ScriptShots();
+            const Uint64 beforePresent = SDL_GetPerformanceCounter();
             SDL_RenderPresent(ren);
-            if (canLock && ++vsyncCheckFrames == 120)
+            const bool wasUnpaced = presentClock.unpaced;
+            if (realTime && presentClock.Observe((double)(SDL_GetPerformanceCounter() - beforePresent) / freq))
+            {
+                lockToVsync = false;
+                if (!wasUnpaced) Note("vsync returned immediately; pacing pictures at 60 a second");
+            }
+            if (canLock && !presentClock.unpaced && ++vsyncCheckFrames == 120)
             {
                 const double secs = (double)(SDL_GetPerformanceCounter() - vsyncCheckStart) / SDL_GetPerformanceFrequency();
                 const double rate = 120 / std::max(secs, 0.001);
                 const int m = (int)lround(rate / 60);
                 const bool even = m >= 1 && m <= 6 && std::fabs(rate - 60.0 * m) < 1.2 * m;
                 const bool twice = even && m == lastEven;
+                if (swapInterval > 1 && rate < 48)
+                {
+                    // (#250: a variable refresh screen (G-Sync, FreeSync) lasts a refresh as long as it waits
+                    // for a picture, so 4 of them at 240 Hz held each one about 30 ms or more: one refresh a
+                    // picture again, and the clock paces them.)
+                    SDL_GL_SetSwapInterval(1);
+                    swapInterval = 1;
+                    Note("pictures at %.1f a second with the swap interval: a variable refresh screen? one refresh a picture", rate);
+                    lockToVsync = false;
+                    due = 0;
+                }
                 lastEven = even ? m : 0;
                 if (twice && (!lockToVsync || m != perFrame))
                 {
@@ -6260,7 +6835,9 @@ struct App
             {
                 // (No vsync, or not at 60 Hz: don't spin faster than needed.)
                 const double spent = (double)(SDL_GetPerformanceCounter() - now) / freq;
-                if (spent < 0.002) SDL_Delay(1);
+                const double wait = presentClock.Wait(spent);
+                if (wait > 0) std::this_thread::sleep_for(std::chrono::duration<double>(wait));
+                else if (spent < 0.002) SDL_Delay(1);
             }
             frame++;
         }

@@ -241,6 +241,8 @@ struct MenuItem
     std::vector<uint32_t> thumb; int thumbW = 0, thumbH = 0; // (K_SLOT: the state's picture, ARGB)
     bool noArt = false; // (a row of a page about one Pokemon or item: its icon not drawn in the row again)
     int keyRow = -1, keyCol = 0, keySpan = 2; // (K_KEY: its row of the keyboard, where it starts and how wide, in half keys)
+
+    std::string previewName; // (the preview's heading in place of the label: on a Pokemon's own page, its name)
 };
 
 struct Menu
@@ -256,7 +258,7 @@ struct Menu
     // rows in sections on the left and a preview of the chosen row on the right.
     int style = 0;
     int pageIcon = -1;
-    enum { K_PLAIN, K_TOGGLE, K_PICKER, K_LINK, K_SECTION, K_BACK, K_FOLDER, K_SLOT, K_KEY };
+    enum { K_PLAIN, K_TOGGLE, K_PICKER, K_LINK, K_SECTION, K_BACK, K_FOLDER, K_SLOT, K_KEY, K_ACTION };
     std::string headerNote; // (settings pages: a few words at the header's right, CHEATS' counts)
     // A preview's pictures (MenuItem::preview), one per choice (its art: which variant).
     enum { P_NONE, P_LAYOUT, P_LARGE, P_SECOND, P_ASPECT, P_FULLSCREEN, P_SMOOTH, P_BATTLE, P_FPS, P_COMPANION, P_PARTY, P_FILTER, P_MOTION, P_WIDE, P_RES, P_PAD, P_KEY, P_SHORTCUTS, P_TOUCH, P_CPARTY, P_CBAG, P_CDEX, P_CPLACE, P_CBATTLE, P_CMON, P_CITEM, P_CDEXMON, P_CGUIDE, P_CBFOE, P_CBMOVE, P_CBCOVER, P_CHEATNOTE };
@@ -308,6 +310,7 @@ struct Menu
         struct DexEntry
         {
             int id = 0, type1 = -1, type2 = -1, base[6] = {}; bool seen = false, caught = false, hidden = false; // (hidden: not seen, not yet shown)
+            int number = -1; // (the Pokedex's own number when not its id (an HG-Engine hack's later Pokemon); 0: a form)
             bool stateKnown = true; // (false: whether seen or caught is not known (the GBA games'), so not said)
             std::string name, desc; std::vector<std::string> abilities, evolutions; std::vector<uint32_t> icon;
             struct Learn { int level = 0, type = -1; std::string move, label; };
@@ -367,7 +370,7 @@ struct Menu
     // CLEAN text (on: Noto Sans, ui_clean_font.h, in title case) or the pixel font (the Retro look).
     // Japanese and Korean menus keep the pixel font, which has their letters.
     static inline bool Clean = true;
-    static bool UseClean() { return Clean && (UiLang::lang < 5 || CleanFont::Cjk()); }
+    static bool UseClean() { return Clean && ((UiLang::lang != 5 && UiLang::lang != 6) || CleanFont::Cjk()); }
     static int Px(int scale, bool big = false) { return (big ? 14 : 12) * scale; }
     static int TW(const std::string& s, int scale, bool big = false)
     {

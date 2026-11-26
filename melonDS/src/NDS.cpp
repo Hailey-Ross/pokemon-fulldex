@@ -21,6 +21,7 @@
 #include <string.h>
 #include <inttypes.h>
 #include "NDS.h"
+#include "SsrProf.h" // ssrecomp
 #include "ARM.h"
 #include "NDSCart.h"
 #include "GBACart.h"
@@ -78,7 +79,7 @@ const s32 kIterationCycleMargin = 8;
 //
 // timings for GBA slot and wifi are set up at runtime
 
-thread_local NDS* NDS::Current = nullptr;
+NDS* NDS::Current = nullptr; // (ssrecomp: see NDS.h)
 
 NDS::NDS() noexcept :
     NDS(
@@ -222,6 +223,7 @@ void NDS::SetJITArgs(std::optional<JITArgs> args) noexcept
     if (args)
     { // If we want to turn the JIT on...
         JIT.SetJITArgs(*args);
+        if (!EnableJIT) JIT.Reset(); // (states loaded while it was off left its tables as they were)
     }
     else if (args.has_value() != EnableJIT)
     { // Else if we want to turn the JIT off, and it wasn't already off...
@@ -649,7 +651,7 @@ bool NDS::DoSavestate(Savestate* file)
         }
     }
 
-    file->VarArray(MainRAM, MainRAMMaxSize);
+    if (!file->MainRAMApart) file->VarArray(MainRAM, MainRAMMaxSize); // (ssrecomp: see Savestate)
     file->VarArray(SharedWRAM, SharedWRAMSize);
     file->VarArray(ARM7WRAM, ARM7WRAMSize);
 
@@ -769,7 +771,10 @@ bool NDS::DoSavestate(Savestate* file)
         Wifi.SetPowerCnt(PowerControl7 & 0x0002);
 
 #ifdef JIT_ENABLED
-        JIT.Reset();
+        // (Only with the JIT on, the one thing its tables serve: on a console without it, as fast
+        // forward's music copy, clearing them was most of a state's loading, 12 of 22 ms. Turned
+        // on later, SetJITArgs resets them.)
+        if (EnableJIT) JIT.Reset();
 #endif
     }
 
@@ -1009,10 +1014,11 @@ u32 NDS::RunFrame()
                 }
                 else
                 {
+                    SsrProf::Scope profC(SsrProf::Arm9); // ssrecomp
                     ARM9.Execute<cpuMode>();
                 }
 
-                RunTimers(0);
+                { SsrProf::Scope profT(SsrProf::Timers); RunTimers(0); } // ssrecomp
                 GPU.GPU3D.Run();
 
                 target = ARM9Timestamp >> ARM9ClockShift;
@@ -1036,13 +1042,14 @@ u32 NDS::RunFrame()
                     }
                     else
                     {
+                        SsrProf::Scope profC(SsrProf::Arm7); // ssrecomp
                         ARM7.Execute<cpuMode>();
                     }
 
-                    RunTimers(1);
+                    { SsrProf::Scope profT(SsrProf::Timers); RunTimers(1); } // ssrecomp
                 }
 
-                RunSystem(target);
+                { SsrProf::Scope profS(SsrProf::System); RunSystem(target); } // ssrecomp
 
                 if (CPUStop & CPUStop_Sleep)
                 {

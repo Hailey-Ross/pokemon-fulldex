@@ -23,6 +23,7 @@
 #include "thirdparty/stb_image.h"
 #undef STB_IMAGE_IMPLEMENTATION
 #include "launcher.h"
+#include "diagnostics.h" // (REPORT A BUG: the version, the device and the end of game.log)
 #include "n3ds.h" // (Omega Ruby and Alpha Sapphire: listed and started)
 #include "cloud_autosync.h"
 #include "ui_lang_sdl.h"
@@ -96,7 +97,13 @@ bool Playable(const Launcher::Game& g)
     if (g.platform == Launcher::GBA) return true; // (any GBA game plays, with widescreen or without)
     if (g.platform == Launcher::N3DS) return g.known && !g.comingSoon; // (its own program: n3ds.h)
     if (!g.known || !g.problem.empty()) return false;
-    if (IsGame(g.code, "IPGE") || IsGame(g.code, "IPKE")) return rc_num_chunks > 0 && rc_portable_knows(g.code.c_str());
+    if (IsGame(g.code, "IPGE") || IsGame(g.code, "IPKE"))
+    {
+        if (rc_num_chunks > 0 && rc_portable_knows(g.code.c_str())) return true;
+        struct stat nst; // (or its native program is installed: NativeDsProgram checks the ROM when it starts)
+        return stat(IsGame(g.code, "IPKE") ? "sdmc:/switch/fulldex-native-heartgold/fulldex-native-heartgold.nro"
+                                           : "sdmc:/switch/fulldex-native-soulsilver/fulldex-native-soulsilver.nro", &nst) == 0;
+    }
     struct stat st;
     if (stat((g.folder + "/funcs.txt").c_str(), &st) == 0) return true;
     return RomfsReady() && stat(("romfs:/funcs/" + g.code + ".txt").c_str(), &st) == 0;
@@ -889,7 +896,26 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                             if (F.pact < 0) { if (!Launcher::HubEnter(F.prow) && !Launcher::HubActions(F.prow).empty()) F.pact = 0; else if (Launcher::HubTop() && F.prow == 3) note = "SCAN THE CODE WITH YOUR PHONE"; }
                             else { const std::string said = Launcher::HubDo(F.prow, F.pact); if (!said.empty()) note = said; if (F.dialog == 3) { kbLayer = 0; kbBuild(); } }
                         }
-                        else if (!Launcher::PageUrl(F.page, F.prow).empty()) note = "OPEN IT ON YOUR PHONE OR PC";
+                        else
+                        {
+                            const std::string page = Launcher::PageUrl(F.page, F.prow);
+                            if (page == Launcher::kDiagnosticsUrl)
+                            {
+                                // (No clipboard on the Switch: diagnostics.txt beside game.log.)
+                                char system[160] = {};
+                                std::snprintf(system, sizeof system, "%s, %d cores, %d MB RAM", SDL_GetPlatform(), SDL_GetCPUCount(), SDL_GetSystemRAM());
+                                std::vector<std::pair<std::string, std::string>> fields = {
+                                    { "version", FULLDEX_VERSION },
+                                    { "platform", Diagnostics::PlatformName() },
+                                    { "system", system },
+                                    { "language", UiLang::Codes[UiLang::lang] },
+                                };
+                                bool copied = false;
+                                const std::string saved = Diagnostics::Report(Diagnostics::FindLog("."), fields, nullptr, copied);
+                                note = !saved.empty() ? "SAVED TO diagnostics.txt" : "COULD NOT SAVE DIAGNOSTICS";
+                            }
+                            else if (!page.empty()) note = "OPEN IT ON YOUR PHONE OR PC";
+                        }
                     }
                     if (bDown) Launcher::PageBack();
                     if (down & HidNpadButton_Plus) quitList = true;
@@ -1385,6 +1411,7 @@ std::vector<Launcher::Game> FindGames(const std::string& dir, bool& ownFolder)
 #endif
 #endif
     savesIn(games);
+    Launcher::SplitSharedSaves(games, SavePathFor);
     Launcher::AdoptHackSaves(games, SavePathFor);
     // Omega Ruby and Alpha Sapphire: the FullDex Builder's folders in /switch (n3ds.h).
     N3ds::AddSwitch(games);
@@ -1447,6 +1474,100 @@ extern "C" void userAppExit(void)
     ExitTrace("libnx: closing the services");
 }
 
+
+// FullDex native DS (native-ds-launcher): a DS game with its own native program (made from the game's
+// decompilation, no game content in it), started as this one ends like the 3DS games, when the
+// player's ROM holds the code that program was made from (FNV-1a over ARM9, ARM7, the overlay tables
+// and every overlay). Anything else (a hack, another dump) is played here as before.
+static uint64_t NativeDsFingerprint(const std::string& rom)
+{
+    FILE* f = fopen(rom.c_str(), "rb");
+    if (!f) return 0;
+    uint64_t h = 0xcbf29ce484222325ull;
+    std::vector<uint8_t> buf;
+    auto part = [&](uint32_t off, uint32_t size) {
+        if (size > 64u * 1024 * 1024) return false;
+        buf.resize(size);
+        if (fseek(f, (long)off, SEEK_SET) != 0 || fread(buf.data(), 1, size, f) != size) return false;
+        for (uint8_t b : buf) { h ^= b; h *= 0x100000001b3ull; }
+        return true;
+    };
+    uint8_t hd[0x60];
+    bool ok = fread(hd, 1, sizeof hd, f) == sizeof hd;
+    auto u32 = [&](int o) { return (uint32_t)hd[o] | (uint32_t)hd[o + 1] << 8 | (uint32_t)hd[o + 2] << 16 | (uint32_t)hd[o + 3] << 24; };
+    ok = ok && part(u32(0x20), u32(0x2C)) && part(u32(0x30), u32(0x3C));
+    const uint32_t fat = ok ? u32(0x48) : 0;
+    for (int tab = 0x50; ok && tab <= 0x58; tab += 8)
+    {
+        const uint32_t o = u32(tab), s = u32(tab + 4);
+        if (!part(o, s)) { ok = false; break; }
+        std::vector<uint8_t> table(buf);
+        for (uint32_t i = 0; ok && i + 32 <= s; i += 32)
+        {
+            const uint32_t id = table[i + 0x18] | table[i + 0x19] << 8 | table[i + 0x1A] << 16 | (uint32_t)table[i + 0x1B] << 24;
+            uint8_t e[8];
+            ok = fseek(f, (long)(fat + id * 8), SEEK_SET) == 0 && fread(e, 1, 8, f) == 8;
+            if (!ok) break;
+            const uint32_t fs = e[0] | e[1] << 8 | e[2] << 16 | (uint32_t)e[3] << 24, fe = e[4] | e[5] << 8 | e[6] << 16 | (uint32_t)e[7] << 24;
+            ok = fe >= fs && part(fs, fe - fs);
+        }
+    }
+    fclose(f);
+    return ok ? h : 0;
+}
+// The native programs: where each is, and the code fingerprints it plays.
+static std::string NativeDsProgram(const Launcher::Game& g)
+{
+    struct Native { const char* code; const char* nro; uint64_t fp[3]; };
+    static const Native natives[] = {
+        // Platinum (US code CPUE): the clean game (revision 0, and the later printing), and ROM hacks whose
+        // code changes the native program reads from the ROM itself: Renegade Platinum 1.3.0.
+        { "CPUE", "sdmc:/switch/fulldex-native-platinum/fulldex-native-platinum.nro", { 0x6dc8045b90a8107bull, 0x43ded1ef0c4e2011ull, 0xc98477d767ebadb1ull } },
+        // HeartGold (US code IPKE): the decompiled game on libntr (nat-hg-*.sh)
+        { "IPKE", "sdmc:/switch/fulldex-native-heartgold/fulldex-native-heartgold.nro", { 0xa5f1e66c24f9bae2ull } },
+        // SoulSilver (US code IPGE): the decompiled game on libntr (nat-hg-*.sh)
+        { "IPGE", "sdmc:/switch/fulldex-native-soulsilver/fulldex-native-soulsilver.nro", { 0x91f66e58cc459dfaull } },
+        // Black and White: eidos (Project-Holon, MIT) on aletheia's decompiled code, with FullDex's hand-off
+        // (nds-port/bw-plan). One program plays both; each game has its own folder (its extracted data).
+        { "IRBO", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0x4277fdeb1e4b5b4bull } },
+        { "IRBF", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0x509501cd16117b86ull } },
+        { "IRBD", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0xf8098b4760c7b976ull } },
+        { "IRBI", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0xc9a83c4d3e56a279ull } },
+        { "IRBS", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0x6f692f625560bd6eull } },
+        { "IRAO", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x9c42252467ff2ec7ull } },
+        { "IRAF", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x8f87c41425915015ull } },
+        { "IRAD", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x94f31eef1d995480ull } },
+        { "IRAI", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x181bd9dacf1da8b1ull } },
+        { "IRAS", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x63f4f5f7f9108bf5ull } },
+    };
+    for (const Native& n : natives)
+    {
+        if (g.code != n.code) continue;
+        struct stat st;
+        if (stat(n.nro, &st) != 0) return "";
+        const uint64_t fp = NativeDsFingerprint(g.rom);
+        fprintf(stderr, "[native] %s: code fingerprint %016llx\n", g.rom.c_str(), (unsigned long long)fp);
+        for (uint64_t ok : n.fp)
+            if (fp && fp == ok) return n.nro;
+        return "";
+    }
+    return "";
+}
+static bool StartNativeDs(const Launcher::Game& g, const std::string& nro)
+{
+    if (!envHasNextLoad()) return true; // (no homebrew loader: played here)
+    const std::string args = "\"" + nro + "\" \"FULLDEX_ROM=" + g.rom + "\" \"FULLDEX_SAVE=" + SavePath(g) + "\"" +
+        (g_self.empty() ? std::string() : " \"FULLDEX_RETURN=" + g_self + "\"") +
+        " \"FULLDEX_LANG=" + N3ds::MenuLanguage() + "\""; // (the pause menu in FullDex's language)
+    const Result rc = envSetNextLoad(nro.c_str(), args.c_str());
+    fprintf(stderr, "[native] %s: %s (0x%x)\n", g.name.c_str(), args.c_str(), (unsigned)rc);
+    if (R_FAILED(rc)) return true;
+    ExitTrace("native handoff: closing network");
+    Achievements::ShutdownNetwork();
+    ExitTrace("native handoff: returning to loader");
+    return false;
+}
+
 // Omega Ruby or Alpha Sapphire: its own program started as this one ends, told where this one is
 // (FULLDEX_RETURN), so that quitting the game from its menu brings the list back.
 static bool Start3ds(const Launcher::Game& g)
@@ -1503,6 +1624,7 @@ bool Start(int& argc, char**& argv)
         }
     }
     if (!freopen(logPath.c_str(), "w", stderr)) freopen("game.log", "w", stderr);
+    Diagnostics::SetLogPath(logPath);
     setvbuf(stderr, nullptr, _IOLBF, 0);
     setenv("SSR_PERF", "1", 0);
     fprintf(stderr, "[switch] started from %s\n", argc > 0 && argv[0] ? argv[0] : "?");
@@ -1660,6 +1782,13 @@ bool Start(int& argc, char**& argv)
                     fclose(f);
                 }
                 if (games[chosen].platform == Launcher::N3DS) return Start3ds(games[chosen]);
+                if (games[chosen].platform == Launcher::DS)
+                {
+                    // (a hack is known for certain first, so that it never plays with its game's save)
+                    Launcher::ConfirmHack(games, (size_t)chosen, dir + "/saves", SavePathFor);
+                    const std::string nat = NativeDsProgram(games[chosen]);
+                    if (!nat.empty() && !StartNativeDs(games[chosen], nat)) return false;
+                }
                 if (!g_self.empty() && envHasNextLoad())
                 {
                     if (FILE* f = fopen(chosenMarker.c_str(), "wb")) fclose(f);
@@ -1804,6 +1933,8 @@ bool Start(int& argc, char**& argv)
                 // menu are not read any more, so no one is left on the slower choices.)
                 // The widescreen drawing threads on core 0 too (melonDS/src/SsrThreads.h).
                 if (!strncmp(line, "wide_core0=", 11) && line[11] == '0') setenv("SSR_WIDE_CORE0", "0", 1);
+                // (A test key, not in the menus: emu_prof=1 adds the emulation's parts to the log's perf lines.)
+                if (!strncmp(line, "emu_prof=", 9) && line[9] == '1') setenv("SSR_EMU_PROF", "1", 1);
             }
             fclose(f);
         }
@@ -1870,21 +2001,38 @@ bool Start(int& argc, char**& argv)
 bool CanChangeGame() { return g_canChange && envHasNextLoad(); }
 void ChangeGame() { g_changeGame = true; }
 
-bool LocalTime(int& year, int& month, int& day, int& hour, int& minute, int& second)
+bool LocalCalendar(int64_t timestamp, std::tm& calendar)
 {
-    // newlib's localtime() knows no time zone here and gives UTC; the game lights the world
-    // by the hour, so the console's own zone is asked for.
-    u64 now = 0;
-    if (R_FAILED(timeGetCurrentTime(TimeType_UserSystemClock, &now))) return false;
+    if (timestamp < 0) return false;
     TimeCalendarTime cal;
     TimeCalendarAdditionalInfo info;
-    if (R_FAILED(timeToCalendarTimeWithMyRule(now, &cal, &info))) return false;
-    year = cal.year;
-    month = cal.month;
-    day = cal.day;
-    hour = cal.hour;
-    minute = cal.minute;
-    second = cal.second;
+    if (R_FAILED(timeToCalendarTimeWithMyRule(static_cast<u64>(timestamp), &cal, &info))) return false;
+    calendar = {};
+    calendar.tm_year = (int)cal.year - 1900;
+    calendar.tm_mon = (int)cal.month - 1;
+    calendar.tm_mday = cal.day;
+    calendar.tm_hour = cal.hour;
+    calendar.tm_min = cal.minute;
+    calendar.tm_sec = cal.second;
+    calendar.tm_wday = (int)info.wday;
+    calendar.tm_yday = (int)info.yday;
+    calendar.tm_isdst = info.DST ? 1 : 0;
+    return true;
+}
+
+bool LocalTime(int& year, int& month, int& day, int& hour, int& minute, int& second)
+{
+    // newlib's localtime() gives UTC here; use the console's configured zone.
+    u64 now = 0;
+    if (R_FAILED(timeGetCurrentTime(TimeType_UserSystemClock, &now))) return false;
+    std::tm calendar {};
+    if (!LocalCalendar(static_cast<int64_t>(now), calendar)) return false;
+    year = calendar.tm_year + 1900;
+    month = calendar.tm_mon + 1;
+    day = calendar.tm_mday;
+    hour = calendar.tm_hour;
+    minute = calendar.tm_min;
+    second = calendar.tm_sec;
     return true;
 }
 
@@ -2002,12 +2150,14 @@ void ForceExit()
 
 extern "C" void SsrJitRelease();
 
+static bool g_fastNow = false, g_fastUsable = true;
+static u32 g_fastBefore = 0;
 void FastClock(bool on)
 {
     // (One clock session at a time, closed straight away, and only when fast forward starts or
     // stops: pcv stops the console when it runs out of sessions, see the test log's clocks.)
-    static bool now = false, usable = true;
-    static u32 before = 0;
+    bool& now = g_fastNow; bool& usable = g_fastUsable;
+    u32& before = g_fastBefore;
     if (on == now || !usable) return;
     now = on;
     if (!hosversionAtLeast(8, 0, 0) || R_FAILED(clkrstInitialize())) { usable = false; return; }
@@ -2021,14 +2171,56 @@ void FastClock(bool on)
             if (R_SUCCEEDED(clkrstGetClockRate(&s, &cur)) && cur && cur < fast && R_SUCCEEDED(clkrstSetClockRate(&s, fast)))
             {
                 before = cur;
-                fprintf(stderr, "[ff] processor %u -> 1785 MHz while fast forward is on\n", cur / 1000000);
+                fprintf(stderr, "[clock] processor %u -> 1785 MHz\n", cur / 1000000);
             }
         }
         else if (before)
         {
             clkrstSetClockRate(&s, before);
-            fprintf(stderr, "[ff] processor back to %u MHz\n", before / 1000000);
+            fprintf(stderr, "[clock] processor back to %u MHz\n", before / 1000000);
             before = 0;
+        }
+        clkrstCloseSession(&s);
+    }
+    // The memory at 1600 MHz too (handheld has it at 1331; docked it is 1600 already), as the old
+    // CPU BOOST had it: the emulation reads and writes a lot of memory.
+    static u32 memBefore = 0;
+    if (R_SUCCEEDED(clkrstOpenSession(&s, PcvModuleId_EMC, 3)))
+    {
+        const u32 fastMem = 1600000000;
+        if (on)
+        {
+            u32 cur = 0;
+            if (R_SUCCEEDED(clkrstGetClockRate(&s, &cur)) && cur && cur < fastMem && R_SUCCEEDED(clkrstSetClockRate(&s, fastMem)))
+            {
+                memBefore = cur;
+                fprintf(stderr, "[clock] memory %u -> 1600 MHz\n", cur / 1000000);
+            }
+        }
+        else if (memBefore)
+        {
+            clkrstSetClockRate(&s, memBefore);
+            fprintf(stderr, "[clock] memory back to %u MHz\n", memBefore / 1000000);
+            memBefore = 0;
+        }
+        clkrstCloseSession(&s);
+    }
+    clkrstExit();
+}
+
+void FastClockCheck()
+{
+    // (Every 10 seconds at most, one session closed straight away, as FastClock.)
+    if (!g_fastNow || !g_fastUsable || !hosversionAtLeast(8, 0, 0) || R_FAILED(clkrstInitialize())) return;
+    ClkrstSession s;
+    if (R_SUCCEEDED(clkrstOpenSession(&s, PcvModuleId_CpuBus, 3)))
+    {
+        const u32 fast = 1785000000;
+        u32 cur = 0;
+        if (R_SUCCEEDED(clkrstGetClockRate(&s, &cur)) && cur && cur < fast && R_SUCCEEDED(clkrstSetClockRate(&s, fast)))
+        {
+            if (!g_fastBefore) g_fastBefore = cur;
+            fprintf(stderr, "[clock] processor was %u MHz again: 1785 MHz\n", cur / 1000000);
         }
         clkrstCloseSession(&s);
     }

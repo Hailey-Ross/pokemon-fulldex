@@ -37,6 +37,7 @@
 #endif
 #if defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__)
 #include <sys/wait.h>
+#include <cerrno>
 #include <unistd.h>
 #include <climits>
 #endif
@@ -329,6 +330,8 @@ inline bool CopySave(const std::string& from, const std::vector<unsigned char>& 
 // taken in at its start when newer), in <FullDex>/saves unless OMEGA_NX_SAVE names the file: told the saves
 // folder FullDex uses, so the two keep one copy, a saves folder of the player's own included.
 // The game's menu in FullDex's language (omega-nx lang.rs): FULLDEX_LANG, en es it fr de ja ko.
+// omega-nx has no pt catalogue yet, so this stays at 7, not UiLang::CodeCount: a Portuguese
+// menu falls back to en here until omega-nx itself gains a pt translation.
 inline const char* MenuLanguage() { return UiLang::Codes[UiLang::lang >= 0 && UiLang::lang < 7 ? UiLang::lang : 0]; }
 inline void TellSave(const std::string& copy)
 {
@@ -536,6 +539,8 @@ inline void AddAndroid(const std::vector<std::string>& romDirs, const std::strin
         while (dirent* e = readdir(d))
         {
             std::string path = dir + "/" + e->d_name;
+            // (By name first: a stat for each of thousands of other files is slow on a phone, #232.)
+            if (!EndsWith(path, ".3ds") && !EndsWith(path, ".cci") && !EndsWith(path, ".cia")) continue;
             if (!IsFile(path)) continue;
             const Title* t = Check(path);
             if (!t || have(*t)) continue;
@@ -620,6 +625,11 @@ inline bool MakeFolder(const std::string& appDir, const Launcher::Game& g)
     namespace fs = std::filesystem;
     std::error_code ec;
     fs::create_directories(W(g.folder), ec);
+    if (ec)
+    {
+        fprintf(stderr, "[3ds] cannot make %s: %d %s\n", g.folder.c_str(), ec.value(), ec.message().c_str());
+        return false;
+    }
     const fs::path from = W(ProgramDir(appDir)), to = W(g.folder);
     // An executable alone is not a complete kit. Retry missing tools after an interrupted
     // copy or extraction, while preserving existing settings and prepared game files.
@@ -627,7 +637,22 @@ inline bool MakeFolder(const std::string& appDir, const Launcher::Game& g)
     if (fs::is_directory(from, ec) || !fs::is_regular_file(W(Exe(g.folder)), ec))
     {
         if (!RuntimeKit::CopyMissing(from, to, ec))
-        { fprintf(stderr, "[3ds] copying the program to %s: %s\n", g.folder.c_str(), ec.message().c_str()); return false; }
+        {
+            fprintf(stderr, "[3ds] copying the program to %s from %s: %d %s\n",
+                    g.folder.c_str(), ProgramDir(appDir).c_str(), ec.value(), ec.message().c_str());
+            return false;
+        }
+        // (Ultra Sun and Ultra Moon's add-on, tools/pc/usum-addon: the kit's SDL2.dll goes in front of the
+        // program's own, which the kit has as SDL2_real.dll. CopyMissing never replaces a file, so a folder
+        // made before the kit had the add-on still has the program's own SDL2.dll: the add-on goes in front
+        // of it now. A folder whose SDL2.dll is anything else, such as an add-on put in by hand, keeps it.)
+        if (RuntimeKit::SameBytes(from / "SDL2_real.dll", to / "SDL2.dll") && fs::is_regular_file(from / "SDL2.dll", ec)
+            && fs::is_regular_file(to / "SDL2_real.dll", ec))
+        {
+            if (!RuntimeKit::ReplaceWith(from / "SDL2.dll", to / "SDL2.dll", ec))
+                fprintf(stderr, "[3ds] the add-on's SDL2.dll to %s: %s\n", g.folder.c_str(), ec.message().c_str());
+        }
+        ec.clear();
     }
 #ifdef _WIN32
     FILE* f = _wfopen(W(g.folder + "/rom.txt").c_str(), L"wb");
@@ -662,7 +687,10 @@ struct Prep
     std::chrono::steady_clock::time_point started{};
     std::string code, name, step, error;
 };
-inline Prep& P() { static Prep p; return p; }
+// A preparation worker may still run during exit. Its mutex and strings must
+// outlive static teardown too: destroying Prep while the worker still uses it
+// is a use-after-free. One process-lifetime instance keeps quitting non-blocking.
+inline Prep& P() { static Prep* const p = new Prep; return *p; }
 
 inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
 {
@@ -730,17 +758,25 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
                     std::string line;
                     char buf[512];
                     ssize_t got;
-                    while ((got = read(fd[0], buf, sizeof buf)) > 0)
+                    for (;;)
+                    {
+                        got = read(fd[0], buf, sizeof buf);
+                        if (got < 0 && errno == EINTR) continue;
+                        if (got <= 0) break;
                         for (ssize_t i = 0; i < got; i++)
                         {
                             if (buf[i] == '\n') { if (!line.empty() && line.back() == '\r') line.pop_back(); take(line); line.clear(); }
                             else line += buf[i];
                         }
+                    }
+                    if (got < 0) fail("COULDN'T READ ITS PREPARATION OUTPUT");
                     if (!line.empty()) take(line);
                     close(fd[0]);
                     int st = 0;
-                    waitpid(pid, &st, 0);
-                    if (!(WIFEXITED(st) && WEXITSTATUS(st) == 0) && !p.failed) fail("IT STOPPED (SEE data/prepare.log IN ITS FOLDER)");
+                    pid_t waited;
+                    do { waited = waitpid(pid, &st, 0); } while (waited < 0 && errno == EINTR);
+                    if (waited != pid && !p.failed) fail("COULDN'T CHECK ITS PREPARATION RESULT");
+                    else if (waited == pid && !(WIFEXITED(st) && WEXITSTATUS(st) == 0) && !p.failed) fail("IT STOPPED (SEE data/prepare.log IN ITS FOLDER)");
                 }
             }
         }

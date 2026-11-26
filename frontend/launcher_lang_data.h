@@ -344,6 +344,15 @@ Fulldex checks once each time it starts.	Fulldex prüft einmal bei jedem Start.
 Support	Unterstützen
 Credits	Mitwirkende
 Report A Bug	Fehler melden
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	Etwas kaputt? Kopiere die Details und füge sie in Discord oder ein GitHub-Problem ein. Sag, welches Spiel, welches Gerät und was kurz davor passiert ist.
+A screenshot helps too. Nothing is sent until you paste it.	Ein Screenshot hilft auch. Nichts wird gesendet, bis du es einfügst.
+Version, device, settings and the last 200 lines of game.log	Version, Gerät, Einstellungen und die letzten 200 Zeilen von game.log
+Open the GitHub issues page	Die GitHub-Problemliste öffnen
+DIAGNOSTICS COPIED	DIAGNOSE KOPIERT
+SAVED TO diagnostics.txt	GESPEICHERT IN diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	DIAGNOSE KONNTE NICHT GESPEICHERT WERDEN
+Paste it into your report.	Füge es in deinen Bericht ein.
+Attach diagnostics.txt to your report.	Hänge diagnostics.txt an deinen Bericht an.
 Licences	Lizenzen
 Website	Webseite
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex enthält keine Spiele. Spiele mit ROMs von Spielen, die du besitzt.
@@ -363,8 +372,7 @@ How the HOME Menu icons are made	Wie die HOME-Menü-Symbole entstehen
 Cheats menu ideas (PR #16)	Ideen für das Cheat-Menü (PR #16)
 Everyone who reported bugs and helped test	Alle, die Fehler gemeldet und beim Testen geholfen haben
 Thank you	Danke
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	Etwas stimmt nicht? Eröffne ein Issue auf der GitHub-Seite: Nenne Spiel, Gerät und was kurz vorher passiert ist.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Ein Screenshot hilft, ebenso game.log aus dem Ordner, in dem Fulldex läuft.
+Copy Diagnostics	Diagnose kopieren
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Nicht verbunden mit oder unterstützt von Nintendo, Game Freak, The Pokémon Company oder dem melonDS-Projekt. Pokémon ist eine Marke ihrer Inhaber. Die vollständigen Lizenztexte stehen auf der GitHub-Seite.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Downloads, die neuesten Änderungen und die vollständige Anleitung stehen auf der GitHub-Seite.
 Tips are welcome but never expected: see Support, at the top of this page.	Trinkgeld ist willkommen, aber nie erwartet: siehe Unterstützen oben auf dieser Seite.
@@ -726,6 +734,68 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{} WIRD ZU FUL
 Add ROM	ROM hinzufügen
 ADD ROM	ROM HINZUFÜGEN
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: LEGE DEINEN .3DS-DUMP IN DEINEN ROM-ORDNER
+ROMS FOLDER	ROM-ORDNER
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	WO FULLDEX NACH DEINEN ROMS SUCHT, AUCH IN DEN ORDNERN DARIN.
+CHOOSE TO PICK ANOTHER FOLDER.	WÄHLEN, UM EINEN ANDEREN ORDNER ZU NEHMEN.
+THE ROMS PAGE HAS THIS TOO.	DIE ROMS-SEITE KANN DAS AUCH.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	EINE DATEI WIRD BLOCKIERT DURCH {}
+CANNOT CHECK {}	{} KANN NICHT GEPRÜFT WERDEN
+CANNOT COPY INTO LINKED PATH {}	KANN NICHT IN DEN VERKNÜPFTEN PFAD {} KOPIEREN
+CANNOT COPY LINKED PATH {}	VERKNÜPFTER PFAD {} KANN NICHT KOPIERT WERDEN
+CANNOT COPY LINKED OR UNREADABLE PATH {}	VERKNÜPFTER ODER UNLESBARER PFAD {} KANN NICHT KOPIERT WERDEN
+CANNOT MAKE {}	{} KANN NICHT ERSTELLT WERDEN
+CANNOT READ {}	{} KANN NICHT GELESEN WERDEN
+CANNOT READ THE CURRENT SAVES FOLDER	DER AKTUELLE SPIELSTANDORDNER KANN NICHT GELESEN WERDEN
+CANNOT READ THE CURRENT FOLDER	DER AKTUELLE ORDNER KANN NICHT GELESEN WERDEN
+CANNOT RESOLVE THAT FOLDER	DIESER ORDNER KANN NICHT GEFUNDEN WERDEN
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	WÄHLE EINEN ORDNER AUSSERHALB DES AKTUELLEN ORDNERS
+COULD NOT COPY {}	{} KONNTE NICHT KOPIERT WERDEN
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NICHT VERSCHOBEN: NICHT ALLE AKTUELLEN DATEIEN LESBAR
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NICHT VERSCHOBEN: QUELLE UND ZIEL SIND DIESELBE DATEI: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	KEINE DESKTOP-VERKNÜPFUNG FÜR DIESES SPIEL
+COULD NOT REMOVE THE APP SHORTCUT	APP-VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE APPS MENU SHORTCUT	VERKNÜPFUNG IM APP-MENÜ KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE DESKTOP SHORTCUT	DESKTOP-VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE SHORTCUT	VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+REMOVED FROM YOUR APPS MENU	AUS DEINEM APP-MENÜ ENTFERNT
+REMOVED FROM YOUR APPS MENU AND DESKTOP	AUS DEINEM APP-MENÜ UND VOM DESKTOP ENTFERNT
+COULDN'T CHECK ITS PREPARATION RESULT	DAS ERGEBNIS DER VORBEREITUNG KONNTE NICHT GEPRÜFT WERDEN
+COULDN'T READ ITS PREPARATION OUTPUT	DIE AUSGABE DER VORBEREITUNG KONNTE NICHT GELESEN WERDEN
+CANNOT READ THE SAVE IN THE SYNC FOLDER	DER SPIELSTAND IM SYNCHRONISIERUNGSORDNER KANN NICHT GELESEN WERDEN
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	CLOUD-SPIELSTÄNDE SIND NOCH BESCHÄFTIGT: DIESES SPIEL WIRD IN DIESER SITZUNG NICHT SYNCHRONISIERT
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Willkommen bei FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Ein paar kurze Fragen, um FullDex für dieses Gerät einzurichten. Jede Antwort kann später in den Einstellungen geändert werden.
+Start	Los geht's
+Skip For Now	Jetzt überspringen
+Your Screens	Deine Bildschirme
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	Hat dieses Gerät einen zweiten Bildschirm, wie das AYN Thor oder das Ayaneo Flip DS?
+One Screen	Ein Bildschirm
+Two Screens	Zwei Bildschirme
+The DS Screens	Die DS-Bildschirme
+How should a DS game's two screens be shown?	Wie sollen die zwei Bildschirme eines DS-Spiels gezeigt werden?
+One Widescreen Picture (Recommended)	Ein Breitbild (empfohlen)
+Side By Side	Nebeneinander
+One Above The Other	Übereinander
+Your Screen	Dein Bildschirm
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DS-Spiele können deinen Bildschirm füllen oder die Form des DS behalten, mit Rändern an den Seiten.
+Fill My Screen (Recommended)	Bildschirm füllen (empfohlen)
+Keep The DS Shape (4:3)	DS-Form behalten (4:3)
+How You Play	Wie du spielst
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	Womit spielst du meistens? Mit einem Controller kann der rechte Stick einen Zeiger auf dem Touchscreen bewegen.
+Touch Screen	Touchscreen
+Controller	Controller
+Keyboard And Mouse	Tastatur und Maus
+Add Your Games	Deine Spiele hinzufügen
+Done	Fertig
+Add ROMs	ROMs hinzufügen
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Lege deine ROMs (.nds-, .gba- und .3ds-Dateien) in einen Ordner auf diesem Gerät und wähle dann diesen Ordner. Sie erscheinen hier von selbst.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Lege deine ROMs in die Dateien-App: Auf meinem iPhone (oder iPad) > Pokemon DS Widescreen > roms. Sie erscheinen hier von selbst.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Lege deine ROMs in den roms-Ordner neben FullDex auf deiner SD-Karte. Sie erscheinen hier von selbst.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Lege deine ROMs (.nds-, .gba- und .3ds-Dateien) in deinen ROM-Ordner oder wähle einen anderen. Sie erscheinen hier von selbst.
+SET UP AGAIN	NEU EINRICHTEN
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	DIE FRAGEN DES ERSTEN STARTS NOCHMAL: DEINE BILDSCHIRME, DIE FORM DES BILDES, WIE DU SPIELST UND WO DEINE ROMS LIEGEN.
 )FDXLANG";
 static const char* const kLauncherLang_es = u8R"FDXLANG(# Fulldex launcher: Español. One line each: the English, a tab, the Español. {} stands for a name or number.
 Game Options	Opciones del juego
@@ -1070,6 +1140,15 @@ Fulldex checks once each time it starts.	Fulldex comprueba una vez cada vez que 
 Support	Apoyo
 Credits	Créditos
 Report A Bug	Informar de un error
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	¿Algo va mal? Copia los detalles y pégalos en Discord o en una incidencia de GitHub. Di qué juego, qué dispositivo y qué pasó justo antes.
+A screenshot helps too. Nothing is sent until you paste it.	Una captura también ayuda. No se envía nada hasta que lo pegues.
+Version, device, settings and the last 200 lines of game.log	Versión, dispositivo, ajustes y las últimas 200 líneas de game.log
+Open the GitHub issues page	Abrir la página de incidencias de GitHub
+DIAGNOSTICS COPIED	DIAGNÓSTICO COPIADO
+SAVED TO diagnostics.txt	GUARDADO EN diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	NO SE PUDO GUARDAR EL DIAGNÓSTICO
+Paste it into your report.	Pégalo en tu informe.
+Attach diagnostics.txt to your report.	Adjunta diagnostics.txt a tu informe.
 Licences	Licencias
 Website	Sitio web
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex no incluye ningún juego. Juega con ROM de juegos que tengas.
@@ -1089,8 +1168,7 @@ How the HOME Menu icons are made	Cómo se hacen los iconos del menú HOME
 Cheats menu ideas (PR #16)	Ideas para el menú de trucos (PR #16)
 Everyone who reported bugs and helped test	Todos los que informaron de errores y ayudaron a probar
 Thank you	Gracias
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	¿Algo falla? Abre una incidencia en la página de GitHub: di qué juego, qué dispositivo y qué pasó justo antes.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Una captura ayuda, y también el game.log de la carpeta desde la que se ejecuta Fulldex.
+Copy Diagnostics	Copiar diagnóstico
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Sin afiliación ni respaldo de Nintendo, Game Freak, The Pokémon Company ni el proyecto melonDS. Pokémon es una marca registrada de sus propietarios. Los textos completos de las licencias están en la página de GitHub.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Las descargas, los últimos cambios y las instrucciones completas están en la página de GitHub.
 Tips are welcome but never expected: see Support, at the top of this page.	Las propinas se agradecen pero nunca se esperan: mira Apoyo, arriba en esta página.
@@ -1452,6 +1530,68 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AÑADIENDO {} 
 Add ROM	Añadir ROM
 ADD ROM	AÑADIR ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: AÑADE TU VOLCADO .3DS A TU CARPETA DE ROMS
+ROMS FOLDER	CARPETA DE ROMS
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	DÓNDE BUSCA FULLDEX TUS ROMS, TAMBIÉN EN LAS CARPETAS QUE HAY DENTRO.
+CHOOSE TO PICK ANOTHER FOLDER.	ELIGE PARA USAR OTRA CARPETA.
+THE ROMS PAGE HAS THIS TOO.	LA PÁGINA ROMS TAMBIÉN LO PERMITE.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	UN ARCHIVO ESTÁ BLOQUEADO POR {}
+CANNOT CHECK {}	NO SE PUEDE COMPROBAR {}
+CANNOT COPY INTO LINKED PATH {}	NO SE PUEDE COPIAR EN LA RUTA ENLAZADA {}
+CANNOT COPY LINKED PATH {}	NO SE PUEDE COPIAR LA RUTA ENLAZADA {}
+CANNOT COPY LINKED OR UNREADABLE PATH {}	NO SE PUEDE COPIAR LA RUTA ENLAZADA O ILEGIBLE {}
+CANNOT MAKE {}	NO SE PUEDE CREAR {}
+CANNOT READ {}	NO SE PUEDE LEER {}
+CANNOT READ THE CURRENT SAVES FOLDER	NO SE PUEDE LEER LA CARPETA DE PARTIDAS ACTUAL
+CANNOT READ THE CURRENT FOLDER	NO SE PUEDE LEER LA CARPETA ACTUAL
+CANNOT RESOLVE THAT FOLDER	NO SE PUEDE ENCONTRAR ESA CARPETA
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	ELIGE UNA CARPETA FUERA DE LA CARPETA ACTUAL
+COULD NOT COPY {}	NO SE PUDO COPIAR {}
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NO SE MOVIÓ: NO SE PUEDEN LEER TODOS LOS ARCHIVOS ACTUALES
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NO SE MOVIÓ: ORIGEN Y DESTINO SON EL MISMO ARCHIVO: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	NO HAY ACCESO DIRECTO EN EL ESCRITORIO PARA ESTE JUEGO
+COULD NOT REMOVE THE APP SHORTCUT	NO SE PUDO QUITAR EL ACCESO DIRECTO DE LA APP
+COULD NOT REMOVE THE APPS MENU SHORTCUT	NO SE PUDO QUITAR EL ACCESO DIRECTO DEL MENÚ DE APLICACIONES
+COULD NOT REMOVE THE DESKTOP SHORTCUT	NO SE PUDO QUITAR EL ACCESO DIRECTO DEL ESCRITORIO
+COULD NOT REMOVE THE SHORTCUT	NO SE PUDO QUITAR EL ACCESO DIRECTO
+REMOVED FROM YOUR APPS MENU	QUITADO DE TU MENÚ DE APLICACIONES
+REMOVED FROM YOUR APPS MENU AND DESKTOP	QUITADO DE TU MENÚ DE APLICACIONES Y DEL ESCRITORIO
+COULDN'T CHECK ITS PREPARATION RESULT	NO SE PUDO COMPROBAR EL RESULTADO DE LA PREPARACIÓN
+COULDN'T READ ITS PREPARATION OUTPUT	NO SE PUDO LEER LA SALIDA DE LA PREPARACIÓN
+CANNOT READ THE SAVE IN THE SYNC FOLDER	NO SE PUEDE LEER LA PARTIDA DE LA CARPETA DE SINCRONIZACIÓN
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	LAS PARTIDAS EN LA NUBE SIGUEN OCUPADAS: ESTE JUEGO NO SE SINCRONIZARÁ EN ESTA SESIÓN
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Te damos la bienvenida a FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Unas preguntas rápidas para configurar FullDex en este dispositivo. Puedes cambiar cualquier respuesta después en Ajustes.
+Start	Empezar
+Skip For Now	Omitir por ahora
+Your Screens	Tus pantallas
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	¿Este dispositivo tiene una segunda pantalla, como el AYN Thor o el Ayaneo Flip DS?
+One Screen	Una pantalla
+Two Screens	Dos pantallas
+The DS Screens	Las pantallas de DS
+How should a DS game's two screens be shown?	¿Cómo se deben mostrar las dos pantallas de un juego de DS?
+One Widescreen Picture (Recommended)	Una imagen panorámica (recomendado)
+Side By Side	Una al lado de la otra
+One Above The Other	Una encima de la otra
+Your Screen	Tu pantalla
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	Los juegos de DS pueden llenar tu pantalla o mantener la forma de la DS, con bandas a los lados.
+Fill My Screen (Recommended)	Llenar mi pantalla (recomendado)
+Keep The DS Shape (4:3)	Mantener la forma de la DS (4:3)
+How You Play	Cómo juegas
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	¿Con qué vas a jugar sobre todo? Con un mando, el stick derecho puede mover un cursor en la pantalla táctil.
+Touch Screen	Pantalla táctil
+Controller	Mando
+Keyboard And Mouse	Teclado y ratón
+Add Your Games	Añade tus juegos
+Done	Hecho
+Add ROMs	Añadir ROMs
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Pon tus ROMs (archivos .nds, .gba y .3ds) en una carpeta de este dispositivo y luego elige esa carpeta. Aparecerán aquí solas.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Pon tus ROMs en la app Archivos: En mi iPhone (o iPad) > Pokemon DS Widescreen > roms. Aparecerán aquí solas.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Pon tus ROMs en la carpeta roms junto a FullDex en tu tarjeta SD. Aparecerán aquí solas.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Pon tus ROMs (archivos .nds, .gba y .3ds) en tu carpeta de ROMs o elige otra. Aparecerán aquí solas.
+SET UP AGAIN	CONFIGURAR DE NUEVO
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	LAS PREGUNTAS DEL PRIMER INICIO OTRA VEZ: TUS PANTALLAS, LA FORMA DE LA IMAGEN, CÓMO JUEGAS Y DÓNDE VAN TUS ROMS.
 )FDXLANG";
 static const char* const kLauncherLang_fr = u8R"FDXLANG(# Fulldex launcher: Français. One line each: the English, a tab, the Français. {} stands for a name or number.
 Game Options	Options du jeu
@@ -1796,6 +1936,15 @@ Fulldex checks once each time it starts.	Fulldex vérifie une fois à chaque dé
 Support	Soutien
 Credits	Crédits
 Report A Bug	Signaler un bug
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	Quelque chose ne va pas ? Copiez les détails, puis collez-les dans Discord ou dans un problème GitHub. Indiquez le jeu, l'appareil et ce qui s'est passé juste avant.
+A screenshot helps too. Nothing is sent until you paste it.	Une capture d'écran aide aussi. Rien n'est envoyé tant que vous ne le collez pas.
+Version, device, settings and the last 200 lines of game.log	Version, appareil, réglages et les 200 dernières lignes de game.log
+Open the GitHub issues page	Ouvrir la page des problèmes GitHub
+DIAGNOSTICS COPIED	DIAGNOSTIC COPIÉ
+SAVED TO diagnostics.txt	ENREGISTRÉ DANS diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	IMPOSSIBLE D'ENREGISTRER LE DIAGNOSTIC
+Paste it into your report.	Collez-le dans votre rapport.
+Attach diagnostics.txt to your report.	Joignez diagnostics.txt à votre rapport.
 Licences	Licences
 Website	Site web
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex ne contient aucun jeu. Jouez avec des ROM de jeux que vous possédez.
@@ -1815,8 +1964,7 @@ How the HOME Menu icons are made	Comment sont faites les icônes du menu HOME
 Cheats menu ideas (PR #16)	Idées pour le menu des codes (PR #16)
 Everyone who reported bugs and helped test	Tous ceux qui ont signalé des bugs et aidé à tester
 Thank you	Merci
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	Un problème ? Ouvrez un ticket sur la page GitHub : dites quel jeu, quel appareil et ce qui s'est passé juste avant.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Une capture d'écran aide, ainsi que le game.log du dossier d'où Fulldex est lancé.
+Copy Diagnostics	Copier le diagnostic
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Non affilié ni approuvé par Nintendo, Game Freak, The Pokémon Company ni le projet melonDS. Pokémon est une marque déposée de ses propriétaires. Les textes complets des licences sont sur la page GitHub.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Les téléchargements, les derniers changements et les instructions complètes sont sur la page GitHub.
 Tips are welcome but never expected: see Support, at the top of this page.	Les pourboires sont appréciés mais jamais attendus : voir Soutien, en haut de cette page.
@@ -2178,6 +2326,68 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AJOUT DE {} À
 Add ROM	Ajouter la ROM
 ADD ROM	AJOUTER LA ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{} : AJOUTE TON DUMP .3DS À TON DOSSIER DE ROM
+ROMS FOLDER	DOSSIER DES ROMS
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	OÙ FULLDEX CHERCHE TES ROMS, Y COMPRIS DANS LES DOSSIERS QU'IL CONTIENT.
+CHOOSE TO PICK ANOTHER FOLDER.	CHOISIS POUR PRENDRE UN AUTRE DOSSIER.
+THE ROMS PAGE HAS THIS TOO.	LA PAGE ROMS LE PERMET AUSSI.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	UN FICHIER EST BLOQUÉ PAR {}
+CANNOT CHECK {}	IMPOSSIBLE DE VÉRIFIER {}
+CANNOT COPY INTO LINKED PATH {}	IMPOSSIBLE DE COPIER DANS LE CHEMIN LIÉ {}
+CANNOT COPY LINKED PATH {}	IMPOSSIBLE DE COPIER LE CHEMIN LIÉ {}
+CANNOT COPY LINKED OR UNREADABLE PATH {}	IMPOSSIBLE DE COPIER LE CHEMIN LIÉ OU ILLISIBLE {}
+CANNOT MAKE {}	IMPOSSIBLE DE CRÉER {}
+CANNOT READ {}	IMPOSSIBLE DE LIRE {}
+CANNOT READ THE CURRENT SAVES FOLDER	IMPOSSIBLE DE LIRE LE DOSSIER DE SAUVEGARDES ACTUEL
+CANNOT READ THE CURRENT FOLDER	IMPOSSIBLE DE LIRE LE DOSSIER ACTUEL
+CANNOT RESOLVE THAT FOLDER	IMPOSSIBLE DE TROUVER CE DOSSIER
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	CHOISISSEZ UN DOSSIER HORS DU DOSSIER ACTUEL
+COULD NOT COPY {}	IMPOSSIBLE DE COPIER {}
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NON DÉPLACÉ : IMPOSSIBLE DE LIRE TOUS LES FICHIERS ACTUELS
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NON DÉPLACÉ : LA SOURCE ET LA DESTINATION SONT LE MÊME FICHIER : {}
+NO DESKTOP SHORTCUT FOR THIS GAME	AUCUN RACCOURCI SUR LE BUREAU POUR CE JEU
+COULD NOT REMOVE THE APP SHORTCUT	IMPOSSIBLE DE SUPPRIMER LE RACCOURCI DE L'APP
+COULD NOT REMOVE THE APPS MENU SHORTCUT	IMPOSSIBLE DE SUPPRIMER LE RACCOURCI DU MENU DES APPLICATIONS
+COULD NOT REMOVE THE DESKTOP SHORTCUT	IMPOSSIBLE DE SUPPRIMER LE RACCOURCI DU BUREAU
+COULD NOT REMOVE THE SHORTCUT	IMPOSSIBLE DE SUPPRIMER LE RACCOURCI
+REMOVED FROM YOUR APPS MENU	SUPPRIMÉ DE VOTRE MENU DES APPLICATIONS
+REMOVED FROM YOUR APPS MENU AND DESKTOP	SUPPRIMÉ DE VOTRE MENU DES APPLICATIONS ET DU BUREAU
+COULDN'T CHECK ITS PREPARATION RESULT	IMPOSSIBLE DE VÉRIFIER LE RÉSULTAT DE LA PRÉPARATION
+COULDN'T READ ITS PREPARATION OUTPUT	IMPOSSIBLE DE LIRE LA SORTIE DE LA PRÉPARATION
+CANNOT READ THE SAVE IN THE SYNC FOLDER	IMPOSSIBLE DE LIRE LA SAUVEGARDE DANS LE DOSSIER DE SYNCHRONISATION
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	LES SAUVEGARDES CLOUD SONT ENCORE OCCUPÉES : CE JEU NE SERA PAS SYNCHRONISÉ PENDANT CETTE SESSION
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Bienvenue dans FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Quelques questions rapides pour configurer FullDex sur cet appareil. Chaque réponse peut être changée plus tard dans les Paramètres.
+Start	Commencer
+Skip For Now	Passer pour l'instant
+Your Screens	Vos écrans
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	Cet appareil a-t-il un second écran, comme l'AYN Thor ou l'Ayaneo Flip DS ?
+One Screen	Un écran
+Two Screens	Deux écrans
+The DS Screens	Les écrans de la DS
+How should a DS game's two screens be shown?	Comment afficher les deux écrans d'un jeu DS ?
+One Widescreen Picture (Recommended)	Une seule image large (recommandé)
+Side By Side	Côte à côte
+One Above The Other	L'un au-dessus de l'autre
+Your Screen	Votre écran
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	Les jeux DS peuvent remplir votre écran, ou garder la forme de la DS avec des bandes sur les côtés.
+Fill My Screen (Recommended)	Remplir mon écran (recommandé)
+Keep The DS Shape (4:3)	Garder la forme de la DS (4:3)
+How You Play	Comment vous jouez
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	Avec quoi allez-vous surtout jouer ? Avec une manette, le stick droit peut déplacer un curseur sur l'écran tactile.
+Touch Screen	Écran tactile
+Controller	Manette
+Keyboard And Mouse	Clavier et souris
+Add Your Games	Ajoutez vos jeux
+Done	Terminé
+Add ROMs	Ajouter des ROMs
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Mettez vos ROMs (fichiers .nds, .gba et .3ds) dans un dossier de cet appareil, puis choisissez ce dossier. Elles apparaissent ici toutes seules.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Mettez vos ROMs dans l'app Fichiers : Sur mon iPhone (ou iPad) > Pokemon DS Widescreen > roms. Elles apparaissent ici toutes seules.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Mettez vos ROMs dans le dossier roms à côté de FullDex sur votre carte SD. Elles apparaissent ici toutes seules.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Mettez vos ROMs (fichiers .nds, .gba et .3ds) dans votre dossier de ROMs, ou choisissez-en un autre. Elles apparaissent ici toutes seules.
+SET UP AGAIN	RECONFIGURER
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	LES QUESTIONS DU PREMIER LANCEMENT À NOUVEAU : VOS ÉCRANS, LA FORME DE L'IMAGE, COMMENT VOUS JOUEZ ET OÙ VONT VOS ROMS.
 )FDXLANG";
 static const char* const kLauncherLang_it = u8R"FDXLANG(# Fulldex launcher: Italiano. One line each: the English, a tab, the Italiano. {} stands for a name or number.
 Game Options	Opzioni di gioco
@@ -2522,6 +2732,15 @@ Fulldex checks once each time it starts.	Fulldex controlla una volta a ogni avvi
 Support	Sostegno
 Credits	Crediti
 Report A Bug	Segnala un errore
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	Qualcosa non va? Copia i dettagli e incollali in Discord o in una segnalazione su GitHub. Indica quale gioco, quale dispositivo e cosa è successo subito prima.
+A screenshot helps too. Nothing is sent until you paste it.	Anche uno screenshot aiuta. Nulla viene inviato finché non lo incolli.
+Version, device, settings and the last 200 lines of game.log	Versione, dispositivo, impostazioni e le ultime 200 righe di game.log
+Open the GitHub issues page	Apri la pagina delle segnalazioni di GitHub
+DIAGNOSTICS COPIED	DIAGNOSTICA COPIATA
+SAVED TO diagnostics.txt	SALVATO IN diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	IMPOSSIBILE SALVARE LA DIAGNOSTICA
+Paste it into your report.	Incollalo nella tua segnalazione.
+Attach diagnostics.txt to your report.	Allega diagnostics.txt alla tua segnalazione.
 Licences	Licenze
 Website	Sito web
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex non include alcun gioco. Gioca con ROM di giochi che possiedi.
@@ -2541,8 +2760,7 @@ How the HOME Menu icons are made	Come si fanno le icone del menu HOME
 Cheats menu ideas (PR #16)	Idee per il menu dei trucchi (PR #16)
 Everyone who reported bugs and helped test	Tutti quelli che hanno segnalato bug e aiutato a testare
 Thank you	Grazie
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	Qualcosa non va? Apri una segnalazione nella pagina GitHub: dì quale gioco, quale dispositivo e cosa è successo subito prima.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Uno screenshot aiuta, come il game.log nella cartella da cui esegui Fulldex.
+Copy Diagnostics	Copia diagnostica
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Non affiliato né approvato da Nintendo, Game Freak, The Pokémon Company o dal progetto melonDS. Pokémon è un marchio registrato dei rispettivi proprietari. I testi completi delle licenze sono nella pagina GitHub.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Download, ultime modifiche e istruzioni complete sono nella pagina GitHub.
 Tips are welcome but never expected: see Support, at the top of this page.	Le mance sono gradite ma mai pretese: vedi Sostegno, in alto in questa pagina.
@@ -2904,6 +3122,68 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AGGIUNTA DI {}
 Add ROM	Aggiungi ROM
 ADD ROM	AGGIUNGI ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: AGGIUNGI IL TUO DUMP .3DS ALLA CARTELLA DELLE ROM
+ROMS FOLDER	CARTELLA DELLE ROM
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	DOVE FULLDEX CERCA LE TUE ROM, ANCHE NELLE CARTELLE AL SUO INTERNO.
+CHOOSE TO PICK ANOTHER FOLDER.	SCEGLI PER USARE UN'ALTRA CARTELLA.
+THE ROMS PAGE HAS THIS TOO.	ANCHE LA PAGINA ROM LO PERMETTE.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	UN FILE È BLOCCATO DA {}
+CANNOT CHECK {}	IMPOSSIBILE CONTROLLARE {}
+CANNOT COPY INTO LINKED PATH {}	IMPOSSIBILE COPIARE NEL PERCORSO COLLEGATO {}
+CANNOT COPY LINKED PATH {}	IMPOSSIBILE COPIARE IL PERCORSO COLLEGATO {}
+CANNOT COPY LINKED OR UNREADABLE PATH {}	IMPOSSIBILE COPIARE IL PERCORSO COLLEGATO O ILLEGGIBILE {}
+CANNOT MAKE {}	IMPOSSIBILE CREARE {}
+CANNOT READ {}	IMPOSSIBILE LEGGERE {}
+CANNOT READ THE CURRENT SAVES FOLDER	IMPOSSIBILE LEGGERE LA CARTELLA DEI SALVATAGGI ATTUALE
+CANNOT READ THE CURRENT FOLDER	IMPOSSIBILE LEGGERE LA CARTELLA ATTUALE
+CANNOT RESOLVE THAT FOLDER	IMPOSSIBILE TROVARE QUELLA CARTELLA
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	SCEGLI UNA CARTELLA FUORI DALLA CARTELLA ATTUALE
+COULD NOT COPY {}	IMPOSSIBILE COPIARE {}
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NON SPOSTATO: IMPOSSIBILE LEGGERE TUTTI I FILE ATTUALI
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NON SPOSTATO: ORIGINE E DESTINAZIONE SONO LO STESSO FILE: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	NESSUN COLLEGAMENTO SUL DESKTOP PER QUESTO GIOCO
+COULD NOT REMOVE THE APP SHORTCUT	IMPOSSIBILE RIMUOVERE IL COLLEGAMENTO DELL'APP
+COULD NOT REMOVE THE APPS MENU SHORTCUT	IMPOSSIBILE RIMUOVERE IL COLLEGAMENTO DAL MENU DELLE APP
+COULD NOT REMOVE THE DESKTOP SHORTCUT	IMPOSSIBILE RIMUOVERE IL COLLEGAMENTO DAL DESKTOP
+COULD NOT REMOVE THE SHORTCUT	IMPOSSIBILE RIMUOVERE IL COLLEGAMENTO
+REMOVED FROM YOUR APPS MENU	RIMOSSO DAL MENU DELLE APP
+REMOVED FROM YOUR APPS MENU AND DESKTOP	RIMOSSO DAL MENU DELLE APP E DAL DESKTOP
+COULDN'T CHECK ITS PREPARATION RESULT	IMPOSSIBILE CONTROLLARE IL RISULTATO DELLA PREPARAZIONE
+COULDN'T READ ITS PREPARATION OUTPUT	IMPOSSIBILE LEGGERE L'OUTPUT DELLA PREPARAZIONE
+CANNOT READ THE SAVE IN THE SYNC FOLDER	IMPOSSIBILE LEGGERE IL SALVATAGGIO NELLA CARTELLA DI SINCRONIZZAZIONE
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	I SALVATAGGI CLOUD SONO ANCORA OCCUPATI: QUESTO GIOCO NON SI SINCRONIZZERÀ IN QUESTA SESSIONE
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Benvenuto in FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Alcune domande veloci per configurare FullDex su questo dispositivo. Ogni risposta si può cambiare dopo nelle Impostazioni.
+Start	Inizia
+Skip For Now	Salta per ora
+Your Screens	I tuoi schermi
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	Questo dispositivo ha un secondo schermo, come l'AYN Thor o l'Ayaneo Flip DS?
+One Screen	Uno schermo
+Two Screens	Due schermi
+The DS Screens	Gli schermi del DS
+How should a DS game's two screens be shown?	Come mostrare i due schermi di un gioco DS?
+One Widescreen Picture (Recommended)	Un'unica immagine panoramica (consigliato)
+Side By Side	Affiancati
+One Above The Other	Uno sopra l'altro
+Your Screen	Il tuo schermo
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	I giochi DS possono riempire lo schermo o mantenere la forma del DS, con bande ai lati.
+Fill My Screen (Recommended)	Riempi il mio schermo (consigliato)
+Keep The DS Shape (4:3)	Mantieni la forma del DS (4:3)
+How You Play	Come giochi
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	Con cosa giocherai di più? Con un controller, la levetta destra può muovere un cursore sul touch screen.
+Touch Screen	Touch screen
+Controller	Controller
+Keyboard And Mouse	Tastiera e mouse
+Add Your Games	Aggiungi i tuoi giochi
+Done	Fatto
+Add ROMs	Aggiungi ROM
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Metti le tue ROM (file .nds, .gba e .3ds) in una cartella di questo dispositivo, poi scegli quella cartella. Appaiono qui da sole.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Metti le tue ROM nell'app File: Sul mio iPhone (o iPad) > Pokemon DS Widescreen > roms. Appaiono qui da sole.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Metti le tue ROM nella cartella roms accanto a FullDex sulla scheda SD. Appaiono qui da sole.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Metti le tue ROM (file .nds, .gba e .3ds) nella tua cartella delle ROM, o scegline un'altra. Appaiono qui da sole.
+SET UP AGAIN	CONFIGURA DI NUOVO
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	LE DOMANDE DEL PRIMO AVVIO DI NUOVO: I TUOI SCHERMI, LA FORMA DELL'IMMAGINE, COME GIOCHI E DOVE VANNO LE TUE ROM.
 )FDXLANG";
 static const char* const kLauncherLang_ja = u8R"FDXLANG(# Fulldex launcher: 日本語. One line each: the English, a tab, the 日本語. {} stands for a name or number.
 Game Options	ゲームオプション
@@ -3248,6 +3528,15 @@ Fulldex checks once each time it starts.	Fulldexは起動するたびに1回確�
 Support	サポート
 Credits	クレジット
 Report A Bug	不具合を報告
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	不具合がありますか？詳細をコピーして、Discord または GitHub の Issue に貼り付けてください。どのゲーム、どの端末で、直前に何が起きたかを書いてください。
+A screenshot helps too. Nothing is sent until you paste it.	スクリーンショットもあると助かります。貼り付けるまで何も送信されません。
+Version, device, settings and the last 200 lines of game.log	バージョン、デバイス、設定、game.log の最後の200行
+Open the GitHub issues page	GitHub の Issue ページを開く
+DIAGNOSTICS COPIED	診断情報をコピーしました
+SAVED TO diagnostics.txt	diagnostics.txt に保存しました
+COULD NOT SAVE DIAGNOSTICS	診断情報を保存できませんでした
+Paste it into your report.	報告に貼り付けてください。
+Attach diagnostics.txt to your report.	diagnostics.txt を報告に添付してください。
 Licences	ライセンス
 Website	ウェブサイト
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldexにはゲームは含まれていません。お持ちのゲームのROMで遊んでください。
@@ -3267,8 +3556,7 @@ How the HOME Menu icons are made	HOMEメニューのアイコンの作り方
 Cheats menu ideas (PR #16)	チートメニューのアイデア（PR #16）
 Everyone who reported bugs and helped test	バグを報告し、テストを手伝ってくれたみなさん
 Thank you	ありがとう
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	問題がありますか？GitHubのページでissueを立て、どのゲーム、どの端末か、直前に何があったかを書いてください。
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	スクリーンショットと、Fulldexを実行しているフォルダのgame.logがあると助かります。
+Copy Diagnostics	診断情報をコピー
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	任天堂、ゲームフリーク、株式会社ポケモン、melonDSプロジェクトとは提携・承認関係にありません。ポケモンは各権利者の登録商標です。ライセンス全文はGitHubのページにあります。
 Downloads, the latest changes and the full instructions are on the GitHub page.	ダウンロード、最新の変更、詳しい手順はGitHubのページにあります。
 Tips are welcome but never expected: see Support, at the top of this page.	投げ銭は嬉しいですが期待はしていません：このページ上部のサポートをご覧ください。
@@ -3630,6 +3918,68 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}をFULLDEX�
 Add ROM	ROMを追加
 ADD ROM	ROMを追加
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}：自分の .3DS ダンプを ROM フォルダに入れてください
+ROMS FOLDER	ROMフォルダ
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEXがROMを探す場所（中のフォルダも含む）。
+CHOOSE TO PICK ANOTHER FOLDER.	選ぶと別のフォルダにできます。
+THE ROMS PAGE HAS THIS TOO.	ROMページでも変更できます。
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	{} がファイルをふさいでいます
+CANNOT CHECK {}	{} を確認できません
+CANNOT COPY INTO LINKED PATH {}	リンクされたパス {} にはコピーできません
+CANNOT COPY LINKED PATH {}	リンクされたパス {} はコピーできません
+CANNOT COPY LINKED OR UNREADABLE PATH {}	リンクされた、または読めないパス {} はコピーできません
+CANNOT MAKE {}	{} を作成できません
+CANNOT READ {}	{} を読み込めません
+CANNOT READ THE CURRENT SAVES FOLDER	現在のセーブフォルダを読み込めません
+CANNOT READ THE CURRENT FOLDER	現在のフォルダを読み込めません
+CANNOT RESOLVE THAT FOLDER	そのフォルダを特定できません
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	現在のフォルダの外にあるフォルダを選んでください
+COULD NOT COPY {}	{} をコピーできませんでした
+NOT MOVED: CANNOT READ ALL CURRENT FILES	移動していません: 現在のファイルをすべて読み込めません
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	移動していません: 移動元と移動先が同じファイルです: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	このゲームのデスクトップショートカットはありません
+COULD NOT REMOVE THE APP SHORTCUT	アプリのショートカットを削除できませんでした
+COULD NOT REMOVE THE APPS MENU SHORTCUT	アプリメニューのショートカットを削除できませんでした
+COULD NOT REMOVE THE DESKTOP SHORTCUT	デスクトップのショートカットを削除できませんでした
+COULD NOT REMOVE THE SHORTCUT	ショートカットを削除できませんでした
+REMOVED FROM YOUR APPS MENU	アプリメニューから削除しました
+REMOVED FROM YOUR APPS MENU AND DESKTOP	アプリメニューとデスクトップから削除しました
+COULDN'T CHECK ITS PREPARATION RESULT	準備の結果を確認できませんでした
+COULDN'T READ ITS PREPARATION OUTPUT	準備の出力を読み込めませんでした
+CANNOT READ THE SAVE IN THE SYNC FOLDER	同期フォルダのセーブを読み込めません
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	クラウドセーブはまだ処理中です: このゲームは今回同期されません
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	FullDexへようこそ
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	このデバイス向けにFullDexを設定するための簡単な質問です。答えはあとから設定でいつでも変えられます。
+Start	はじめる
+Skip For Now	今はスキップ
+Your Screens	画面
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	このデバイスにはAYN ThorやAyaneo Flip DSのような2つ目の画面がありますか？
+One Screen	画面は1つ
+Two Screens	画面は2つ
+The DS Screens	DSの画面
+How should a DS game's two screens be shown?	DSゲームの2つの画面をどう表示しますか？
+One Widescreen Picture (Recommended)	1枚のワイド画面（おすすめ）
+Side By Side	横に並べる
+One Above The Other	上下に並べる
+Your Screen	あなたの画面
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DSゲームは画面いっぱいに表示するか、両側に帯を付けてDSの形のままにできます。
+Fill My Screen (Recommended)	画面いっぱい（おすすめ）
+Keep The DS Shape (4:3)	DSの形のまま（4:3）
+How You Play	遊び方
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	主に何で遊びますか？コントローラーなら右スティックでタッチ画面のカーソルを動かせます。
+Touch Screen	タッチ画面
+Controller	コントローラー
+Keyboard And Mouse	キーボードとマウス
+Add Your Games	ゲームを追加
+Done	完了
+Add ROMs	ROMを追加
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	ROM（.nds・.gba・.3dsファイル）をこのデバイスのフォルダーに入れて、そのフォルダーを選んでください。ここに自動で表示されます。
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	ROMをファイルアプリの「このiPhone内（またはiPad内）> Pokemon DS Widescreen > roms」に入れてください。ここに自動で表示されます。
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	ROMをSDカードのFullDexの横にあるromsフォルダーに入れてください。ここに自動で表示されます。
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	ROM（.nds・.gba・.3dsファイル）をROMフォルダーに入れるか、別のフォルダーを選んでください。ここに自動で表示されます。
+SET UP AGAIN	もう一度設定
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	最初の起動時の質問をもう一度：画面、画像の形、遊び方、ROMの場所。
 )FDXLANG";
 static const char* const kLauncherLang_ko = u8R"FDXLANG(# Fulldex launcher: 한국어. One line each: the English, a tab, the 한국어. {} stands for a name or number.
 Game Options	게임 옵션
@@ -3974,6 +4324,15 @@ Fulldex checks once each time it starts.	Fulldex는 시작할 때마다 한 번 
 Support	후원
 Credits	크레딧
 Report A Bug	버그 신고
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	문제가 있나요? 세부 정보를 복사해 Discord나 GitHub 이슈에 붙여넣으세요. 어떤 게임, 어떤 기기에서, 직전에 무슨 일이 있었는지 적어 주세요.
+A screenshot helps too. Nothing is sent until you paste it.	스크린샷도 도움이 됩니다. 붙여넣기 전에는 아무것도 전송되지 않습니다.
+Version, device, settings and the last 200 lines of game.log	버전, 기기, 설정 및 game.log의 마지막 200줄
+Open the GitHub issues page	GitHub 이슈 페이지 열기
+DIAGNOSTICS COPIED	진단 정보를 복사했습니다
+SAVED TO diagnostics.txt	diagnostics.txt에 저장했습니다
+COULD NOT SAVE DIAGNOSTICS	진단 정보를 저장하지 못했습니다
+Paste it into your report.	신고에 붙여넣으세요.
+Attach diagnostics.txt to your report.	diagnostics.txt를 신고에 첨부하세요.
 Licences	라이선스
 Website	웹사이트
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex에는 게임이 포함되어 있지 않습니다. 가지고 있는 게임의 ROM으로 플레이하세요.
@@ -3993,8 +4352,7 @@ How the HOME Menu icons are made	HOME 메뉴 아이콘 제작 방법
 Cheats menu ideas (PR #16)	치트 메뉴 아이디어 (PR #16)
 Everyone who reported bugs and helped test	버그를 신고하고 테스트를 도와주신 모든 분
 Thank you	감사합니다
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	문제가 있나요? GitHub 페이지에 이슈를 열고, 어떤 게임, 어떤 기기인지, 직전에 무슨 일이 있었는지 알려주세요.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	스크린샷과 Fulldex를 실행하는 폴더의 game.log가 도움이 됩니다.
+Copy Diagnostics	진단 정보 복사
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	닌텐도, 게임프리크, 주식회사 포켓몬, melonDS 프로젝트와 제휴하거나 승인받지 않았습니다. 포켓몬은 각 소유자의 등록 상표입니다. 라이선스 전문은 GitHub 페이지에 있습니다.
 Downloads, the latest changes and the full instructions are on the GitHub page.	다운로드, 최신 변경 사항, 전체 안내는 GitHub 페이지에 있습니다.
 Tips are welcome but never expected: see Support, at the top of this page.	후원은 고맙지만 기대하지는 않습니다: 이 페이지 위쪽의 후원을 보세요.
@@ -4356,6 +4714,68 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}을(를) FUL
 Add ROM	ROM 추가
 ADD ROM	ROM 추가
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: 내 .3DS 덤프를 ROM 폴더에 넣으세요
+ROMS FOLDER	ROM 폴더
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEX가 ROM을 찾는 곳(안의 폴더 포함).
+CHOOSE TO PICK ANOTHER FOLDER.	선택하면 다른 폴더로 바꿀 수 있습니다.
+THE ROMS PAGE HAS THIS TOO.	ROM 페이지에서도 바꿀 수 있습니다.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	{} 때문에 파일이 막혀 있습니다
+CANNOT CHECK {}	{}을(를) 확인할 수 없습니다
+CANNOT COPY INTO LINKED PATH {}	연결된 경로 {}에는 복사할 수 없습니다
+CANNOT COPY LINKED PATH {}	연결된 경로 {}은(는) 복사할 수 없습니다
+CANNOT COPY LINKED OR UNREADABLE PATH {}	연결되었거나 읽을 수 없는 경로 {}은(는) 복사할 수 없습니다
+CANNOT MAKE {}	{}을(를) 만들 수 없습니다
+CANNOT READ {}	{}을(를) 읽을 수 없습니다
+CANNOT READ THE CURRENT SAVES FOLDER	현재 세이브 폴더를 읽을 수 없습니다
+CANNOT READ THE CURRENT FOLDER	현재 폴더를 읽을 수 없습니다
+CANNOT RESOLVE THAT FOLDER	그 폴더를 찾을 수 없습니다
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	현재 폴더 밖의 폴더를 고르세요
+COULD NOT COPY {}	{}을(를) 복사하지 못했습니다
+NOT MOVED: CANNOT READ ALL CURRENT FILES	옮기지 않았습니다: 현재 파일을 모두 읽을 수 없습니다
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	옮기지 않았습니다: 원본과 대상이 같은 파일입니다: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	이 게임의 바탕화면 바로 가기가 없습니다
+COULD NOT REMOVE THE APP SHORTCUT	앱 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE APPS MENU SHORTCUT	앱 메뉴 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE DESKTOP SHORTCUT	바탕화면 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE SHORTCUT	바로 가기를 제거하지 못했습니다
+REMOVED FROM YOUR APPS MENU	앱 메뉴에서 제거했습니다
+REMOVED FROM YOUR APPS MENU AND DESKTOP	앱 메뉴와 바탕화면에서 제거했습니다
+COULDN'T CHECK ITS PREPARATION RESULT	준비 결과를 확인하지 못했습니다
+COULDN'T READ ITS PREPARATION OUTPUT	준비 출력을 읽지 못했습니다
+CANNOT READ THE SAVE IN THE SYNC FOLDER	동기화 폴더의 세이브를 읽을 수 없습니다
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	클라우드 세이브가 아직 처리 중입니다: 이번에는 이 게임이 동기화되지 않습니다
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	FullDex에 오신 것을 환영합니다
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	이 기기에 맞게 FullDex를 설정하는 간단한 질문입니다. 모든 답은 나중에 설정에서 바꿀 수 있어요.
+Start	시작
+Skip For Now	지금은 건너뛰기
+Your Screens	화면
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	이 기기에 AYN Thor나 Ayaneo Flip DS처럼 두 번째 화면이 있나요?
+One Screen	화면 1개
+Two Screens	화면 2개
+The DS Screens	DS 화면
+How should a DS game's two screens be shown?	DS 게임의 두 화면을 어떻게 보여 줄까요?
+One Widescreen Picture (Recommended)	와이드 화면 하나 (추천)
+Side By Side	나란히
+One Above The Other	위아래로
+Your Screen	내 화면
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DS 게임이 화면을 가득 채우거나, 양옆에 띠를 두고 DS 모양을 유지할 수 있어요.
+Fill My Screen (Recommended)	화면 가득 (추천)
+Keep The DS Shape (4:3)	DS 모양 유지 (4:3)
+How You Play	플레이 방법
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	주로 무엇으로 플레이하나요? 컨트롤러는 오른쪽 스틱으로 터치 화면의 커서를 움직일 수 있어요.
+Touch Screen	터치 화면
+Controller	컨트롤러
+Keyboard And Mouse	키보드와 마우스
+Add Your Games	게임 추가
+Done	완료
+Add ROMs	ROM 추가
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	ROM(.nds, .gba, .3ds 파일)을 이 기기의 폴더에 넣고 그 폴더를 선택하세요. 여기에 저절로 나타나요.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	ROM을 파일 앱의 나의 iPhone(또는 iPad) > Pokemon DS Widescreen > roms에 넣으세요. 여기에 저절로 나타나요.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	ROM을 SD 카드의 FullDex 옆 roms 폴더에 넣으세요. 여기에 저절로 나타나요.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	ROM(.nds, .gba, .3ds 파일)을 ROM 폴더에 넣거나 다른 폴더를 선택하세요. 여기에 저절로 나타나요.
+SET UP AGAIN	다시 설정
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	처음 시작할 때의 질문 다시: 화면, 화면 모양, 플레이 방법, ROM 위치.
 )FDXLANG";
 inline const char* LauncherLangData(const char* code)
 {

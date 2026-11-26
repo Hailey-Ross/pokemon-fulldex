@@ -22,6 +22,7 @@
 #include <thread>
 #include "sampler.h"
 #include "../gba/frontend/fast_forward_button.h"
+#include "../gba/frontend/follower_hgss.h"
 #include "ssr_os.h"
 #ifdef SSR_NET
 #include "net/Net_Slirp.h" // (NINTENDO WFC's community server: SetWFCRedirect)
@@ -31,6 +32,7 @@
 #endif
 #include "achievements.h"
 #include "exclusives.h"
+#include "hm_anywhere.h"
 #include "game_music.h"
 #include "now_playing.h"
 #include "save_backups.h"
@@ -71,6 +73,8 @@
 #include "host.h"
 #include "layout.h"
 #include "ui.h"
+#include "version.h" // (FULLDEX_VERSION, for the bug report when a single-game build has no SSR_VERSION)
+#include "diagnostics.h" // (REPORT A BUG in the pause menu: the version, the game and the end of game.log)
 #ifdef SSR_GBA
 #include "gba_glass_impl.h" // (the GBA games' pause menu, drawn by this one's Menu)
 #endif
@@ -358,7 +362,7 @@ static void Bw2DexCover(Scene& sc, float viewWidth, const ScreenImage* screens)
 
 // Defined in the 2D renderer: layers not to draw, per engine (see GPU2D_Soft.cpp).
 extern unsigned rc_hide_layers[2];
-extern bool rc_frame_hidden, rc_wide_render_skip, rc_3d_render_skip; // melonDS/src/GPU.cpp
+extern bool rc_frame_hidden, rc_wide_render_skip, rc_wide_draw_skip, rc_3d_render_skip; // melonDS/src/GPU.cpp
 
 using namespace melonDS;
 
@@ -407,6 +411,7 @@ struct PadState
 };
 
 #include "touchpad.h"
+#include "mobile_orientation.h"
 #include "ui_lang_sdl.h"
 #include "controls.h"
 #include "cheats.h"
@@ -1736,7 +1741,7 @@ struct Settings : OptionalFeatures
     // NINTENDO WFC (OptionalFeatures::wfc): the community server that answers nintendowifi.net.
     // AltWFC/WFZwei, whose event list has the most Mystery Gifts; any other by its address.
     std::string wfcServer = "172.104.88.237";
-    bool cpuBoost = true; // Switch only: the processor's boost mode (see SwitchPlatform)
+    bool cpuBoost = true; // Switch only: the processor at 1785 MHz while a game runs (SwitchPlatform::FastClock)
     bool jit = true;      // Switch, games that are not recompiled: melonDS's JIT (read at start-up)
     bool fastMem = true;  // ... and its fast memory (also read at start-up)
     bool cgearOff = true; // Black 2: answer its C-Gear question on starting (cgear_start=off|ask)
@@ -1761,6 +1766,8 @@ struct Settings : OptionalFeatures
     // the message box's band in Black and White, the corner panel in Black 2 (Bw1Layouts::BUTTONS_*).
     int battleButtons = 1;
     bool encountersShown = false; // ENCOUNTERS ON SCREEN (FULLDEX NAV's count on the picture)
+    bool levelCapWarn = false; // WARN OVER THE CAP (Nuzlocke page): a note when a party Pokemon levels past the cap
+    bool repelPrompt = true; // REPEL PROMPT: the Nav opens on Repel when one wears off (games that don't ask themselves)
     int navStyle = 0; // NAV STYLE (FULLDEX NAV): 0 MODERN, 1 CLASSIC, 2 SIMPLE, 3 WHEEL, 4 OFF (#181: L3 as before)
     // The PC all-games program: the window's size when it last closed (0: 1280x720, a wide view).
     int windowW = 0, windowH = 0;
@@ -1771,6 +1778,7 @@ struct Settings : OptionalFeatures
     // OTHER VERSION POKEMON (exclusives.h): SoulSilver and HeartGold's wild Pokemon of both
     // versions. Off to start.
     bool bothVersions = false;
+    bool hmAnywhere = false; // HMS WITHOUT TEACHING (hm_anywhere.h)
 
     void Load(const std::string& path)
     {
@@ -1859,10 +1867,13 @@ struct Settings : OptionalFeatures
             else if (k == "ds3d_gpu") ds3dGpu = v != "0";
             else if (k == "ra") ra.on = v == "1";
             else if (k == "both_versions") bothVersions = v == "1";
+            else if (k == "hm_anywhere") hmAnywhere = v == "1";
             else if (k == "ra_user") ra.user = v;
             else if (k == "ra_token") ra.token = v;
             else if (k == "battle_buttons") battleButtons = v == "corner" ? 0 : v == "panel" ? 2 : v == "classic" ? 3 : v == "sunmoon" ? 4 : 1;
             else if (k == "encounters_shown") encountersShown = v == "1";
+            else if (k == "repel_prompt") repelPrompt = v == "1";
+            else if (k == "level_cap_warn") levelCapWarn = v == "1";
             else if (k == "nav_style") navStyle = v == "classic" ? 1 : v == "simple" ? 2 : v == "wheel" ? 3 : v == "off" ? 4 : 0;
             else if (k == "window")
             {
@@ -1937,9 +1948,12 @@ struct Settings : OptionalFeatures
         f << "start_button=" << (startMenu ? "menu" : "ds") << "\n";
         f << "battle_buttons=" << (battleButtons == 0 ? "corner" : battleButtons == 2 ? "panel" : battleButtons == 3 ? "classic" : battleButtons == 4 ? "sunmoon" : "strip") << "\n";
         f << "encounters_shown=" << (encountersShown ? 1 : 0) << "\n";
+        f << "repel_prompt=" << (repelPrompt ? 1 : 0) << "\n";
+        f << "level_cap_warn=" << (levelCapWarn ? 1 : 0) << "\n";
         f << "nav_style=" << (navStyle == 1 ? "classic" : navStyle == 2 ? "simple" : navStyle == 3 ? "wheel" : navStyle == 4 ? "off" : "modern") << "\n";
         controls.Save(f);
         f << "both_versions=" << (bothVersions ? 1 : 0) << "\n";
+        f << "hm_anywhere=" << (hmAnywhere ? 1 : 0) << "\n";
         f << "ra=" << (ra.on ? 1 : 0) << "\n";
         if (!ra.user.empty()) f << "ra_user=" << ra.user << "\n";
         if (!ra.token.empty()) f << "ra_token=" << ra.token << "\n";
@@ -2092,6 +2106,15 @@ static void ApplyWfcSetting(const Settings& s)
 
 int main(int argc, char** argv)
 {
+#if defined(__linux__) && !defined(__ANDROID__)
+    // (#250: Linux at 120 Hz or more holds each picture for 2 or 4 refreshes (the swap interval); on a
+    // variable refresh screen (G-Sync, FreeSync) a refresh lasts as long as the screen waits, about 100 ms
+    // a picture. FullDex's window keeps the screen's fixed rate: NVIDIA's and Mesa's switches for that,
+    // set before the first window unless they are set already. The pacing also falls back by itself.)
+    setenv("__GL_GSYNC_ALLOWED", "0", 0);
+    setenv("__GL_VRR_ALLOWED", "0", 0);
+    setenv("adaptive_sync", "false", 0);
+#endif
     Options opt;
 #ifdef __ANDROID__
     // Started from the app icon: the ROM is packed in the APK, the save and the settings
@@ -2110,8 +2133,13 @@ int main(int argc, char** argv)
         setenv("SSR_PERF", "1", 0);
 #ifndef SSR_PC_LAUNCHER
         const char* ext = SDL_AndroidGetExternalStoragePath();
-        if (!ext || !freopen((std::string(ext) + "/log.txt").c_str(), "w", stderr))
-            freopen("log.txt", "w", stderr);
+        std::string logPath = ext ? std::string(ext) + "/log.txt" : std::string("log.txt");
+        if (!ext || !freopen(logPath.c_str(), "w", stderr))
+        {
+            logPath = "log.txt";
+            freopen(logPath.c_str(), "w", stderr);
+        }
+        Diagnostics::SetLogPath(logPath);
         setvbuf(stderr, nullptr, _IOLBF, 0);
         androidArgs = { "ssrecomp", "rom.nds", "--save", std::string(dir ? dir : ".") + "/soulsilver.sav", "--fullscreen" };
         for (auto& a : androidArgs) androidArgv.push_back(a.data());
@@ -2282,9 +2310,14 @@ int main(int argc, char** argv)
     }
     // The cartridge has its own copy now; Black 2's ROM is about 300 MB, which counts on the Switch.
     const int companionRevision=rom.size()>0x1E?rom[0x1E]:-1;
-    const Companion::Profile companionProfile=Companion::ProfileFor(gameCode,companionRevision);
+    Companion::Profile companionProfile=Companion::ProfileFor(gameCode,companionRevision);
     Companion::Metadata companionMetadata;
     companionMetadata.Load(rom,gameCode,companionProfile);
+    // (A hack with its text laid out otherwise (Origin HeartGold): the companion off, not misread.)
+    if(companionMetadata.unreadable){companionProfile.supported=false;fprintf(stderr,"[companion] this ROM's text is not where %s keeps it (a hack built another way): the companion is off\n",gameCode.c_str());}
+    // (An HG-Engine hack, as Heartfelt: its own save layout; companion_data.h UseHgEngineSave.)
+    // (Its battlers' abilities two bytes where its Pokemon's records have them so.)
+    if(companionMetadata.engine.on){Companion::UseHgEngineSave(companionProfile,companionMetadata.engine.count);companionProfile.battleAbility16=companionMetadata.engine.wideAbilities;fprintf(stderr,"[companion] HG-Engine: %d national, forms from %d, %d machines, %d tutors, %s abilities\n",companionMetadata.engine.nationalCount,companionMetadata.engine.formStart,(int)companionMetadata.engine.machines.size(),(int)companionMetadata.engine.tutors.size(),companionMetadata.engine.wideAbilities?"two-byte":"one-byte");}
     rom.clear();
     rom.shrink_to_fit();
 
@@ -2351,6 +2384,9 @@ int main(int argc, char** argv)
     static GameMusic gameMusic;
     gameMusic.Attach(*nds);
     static VersionExclusives exclusives;
+    // HMS WITHOUT TEACHING (hm_anywhere.h): the gen 4 games' party move check. Not for a ROM hack (its code may differ).
+    static HmAnywhere hmAnywhere;
+    hmAnywhere.Init(opt.romHack ? std::string() : gameCode);
     if (soulSilverRom && !opt.lockstep && !opt.romHack && rc_num_chunks) exclusives.Init(opt.rom, gameCode, *nds);
     // (Attached once the layouts' functions are known, below.)
     if (!opt.traceFuncsAt.empty() && !funcWatchOn)
@@ -2524,6 +2560,8 @@ int main(int argc, char** argv)
         fprintf(stderr, "[auto-state] %s\n", autoStateNote.c_str());
     }
     exclusives.on = cfg.bothVersions && exclusives.Supported();
+    hmAnywhere.on = cfg.hmAnywhere;
+    if (hmAnywhere.on && hmAnywhere.Supported()) Achievements::SetCheats(true); // (as a cheat: achievements not followed)
 #ifdef __SWITCH__
     // (No CPU BOOST any more: the system kept taking its boost mode away and the game dropped
     // frames. sys-clk sets the clocks; see README. A boost a saved setting asks for is ignored.)
@@ -2621,11 +2659,14 @@ int main(int argc, char** argv)
     int refreshesPerFrame = 1;
     bool swapPaced = false; // (Linux, 120 Hz and up: the driver holds each picture refreshesPerFrame refreshes)
     int swapQuick = 0;      // (pictures in a row the driver handed back at once: it said it paces them, but does not)
+    int swapSlow = 0;       // (pictures in a row it held far longer than its refreshes: a variable refresh screen, #250)
     double refreshPeriod = 1001.0 / 60000.0;
     double screenPace = 0; // Android: seconds a picture when the frames keep the screen's rate (0: the DS's own)
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* tex[2] = { nullptr, nullptr };
     SDL_Texture* overlayTex = nullptr;
+    SDL_Texture* cloudTex = nullptr; // (Free Flight's clouds: a small layer, stretched smoothly over the top screen)
+    int cloudTexW = 0, cloudTexH = 0;
     int overlayTexW = 0, overlayTexH = 0;
     bool canvasStale = true; // (the canvas drawn again since its texture was filled: see menuKeep)
     int menuDrawCount = 0, menuOpenFrames = 0;
@@ -2660,6 +2701,9 @@ int main(int argc, char** argv)
     SDL_AudioDeviceID audio = 0;
     Pads pads;
     Layout layout = LayoutFromName(cfg.layout);
+#ifdef SSR_PHONE
+    LayoutMode orientationLayout = layout.mode;
+#endif
     AndroidSecondScreen secondDisplay(!opt.headless);
     const uint8_t* singleScreenFlag = nullptr; // set by the ROM: nonzero while a scene needs both screens
     LayoutMode preSingleLayout = LayoutMode::Merged;
@@ -2679,7 +2723,7 @@ int main(int argc, char** argv)
     if (!opt.headless)
     {
 #ifdef SSR_PHONE
-        SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+        MobileOrientation::Game(cfg.layout == "vertical");
         SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
         // Fingers are handled one by one (on-screen controls and the touch screen).
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
@@ -2695,8 +2739,9 @@ int main(int argc, char** argv)
         // DS's SELECT and START are) needs a second swipe to leave the game.
         SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
         // The player's own music (Spotify, Apple Music) keeps playing with the game's sound mixed in,
-        // not stopped when the game starts (the Ambient audio session; the silent switch still
-        // silences the game, as before).
+        // not stopped when the game starts (the Ambient audio session). Once the sound device is
+        // open the session becomes Playback, still mixed, so the silent switch no longer mutes
+        // the game (#116; IosAudioPlaysWhenSilent).
         SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "ambient");
 #endif
 #ifdef __SWITCH__
@@ -2743,8 +2788,8 @@ int main(int argc, char** argv)
         // clicked. The list's window was this program's, so it may take the focus.
         if (window) SDL_RaiseWindow(window);
 #ifdef SSR_IOS
-        // The list left the screen upright. Turn it once this window exists.
-        IosOrientGame();
+        // Apply the chosen layout again once the window exists.
+        IosOrientGame(layout.mode == LayoutMode::Vertical);
         // (A controller's buttons not also taken as keys: B opened the menu, #166.)
         IosIgnoreControllerPresses();
 #endif
@@ -2910,6 +2955,9 @@ int main(int argc, char** argv)
         want.samples = 1024;
         audio = SDL_OpenAudioDevice(nullptr, 0, &want, nullptr, 0);
         if (audio) SDL_PauseAudioDevice(audio, 0);
+#ifdef SSR_IOS
+        if (audio) IosAudioPlaysWhenSilent();
+#endif
 
         // For bug reports about controllers: what SDL sees, and what may hide a device from it
         // (Steam sets these variables for the games it starts; a container may lack udev).
@@ -2952,6 +3000,8 @@ int main(int argc, char** argv)
         focusProbe("TouchscreenHitbox_TouchHeldIsIn"), focusProbe("TouchscreenHitbox_TouchNewIsIn") };
     const int probeFieldMap = focusProbe("FieldMap_Main");
     const int probeEvolution = focusProbe("EvolutionScene_Task");
+    // HeartGold's falling leaves while the Kimono Girls dance for Ho-Oh (see Scene::weatherRepeat).
+    const int probeLeaves = focusProbe("Task_LeavesEffect");
     // Writing the save: for the seconds this takes the game sits in its flash write loop
     // and the code of the screen it shows (the save question, the overworld) runs only now
     // and then, so nothing on screen changes but the probes go quiet.
@@ -2998,10 +3048,13 @@ int main(int argc, char** argv)
     // SoulSilver and HeartGold: the Running Shoes button. The game has it on the touch screen
     // beside its menu (x 182-255, y 89-130), but greys it out while the X menu is open, and the
     // single-screen view shows the touch screen only then. So its picture is kept from the last
-    // frame it was seen (shoesPix, shoesOn: running on) and drawn next to the X menu, where Y or
+    // frame it was seen (shoesPix, shoesOn: running on) and drawn under the X menu, where Y or
     // a touch on it toggles it: the menu is closed (B), the button touched, and the menu opened
     // again (X), one step after another (shoesStep, from shoesStepAt).
     static const int SHOES_X = 182, SHOES_Y = 89, SHOES_W = 74, SHOES_H = 42;
+    // (As a bar under the menu's panel: from the panel to the bar, and the bar's outline below it
+    // with the button's name under that, in the view's units.)
+    static const float SHOES_GAP = 4.5f, SHOES_LABEL = 8;
     std::vector<uint32_t> shoesPix(SHOES_W * SHOES_H);
     bool shoesSeen = false, shoesOn = false;
     int shoesStep = 0;
@@ -3436,7 +3489,13 @@ int main(int argc, char** argv)
                     put(sx, c.sy, sw, c.sh, x, dy, scl);
                     sc.items.back().drop = drop;
                 };
-                if (!centreLabel && dw <= c.sw * scl + 0.5f)
+                // (A button narrower than its cut: beside the wider message box of a translated game, as
+                // in Spanish Platinum, where FIGHT was drawn at its full width, over the buttons beside
+                // it, its unshaded ends showing past its outline. It is drawn as a wide one is, its
+                // colours across its width and its label in the middle, without the plain ends, the
+                // label narrowed only if it is wider still.)
+                const bool tight = dw < c.sw * scl - 0.5f;
+                if (!centreLabel && dw <= c.sw * scl + 0.5f && (!tight || narrowToFit))
                 {
                     piece(c.sx, c.sw, dx + (dw - c.sw * scl) / 2);
                     if (narrowToFit && dw < c.sw * scl)
@@ -3509,12 +3568,17 @@ int main(int argc, char** argv)
                     sc.items.push_back(body);
                     y0 = y1;
                 }
-                if (!centreLabel)
+                if (!centreLabel && !tight)
                 {
                     piece(c.sx, lx0 - c.sx, dx);
                     piece(lx1, c.sx + c.sw - lx1, dx + dw - (c.sx + c.sw - lx1) * scl);
                 }
                 piece(lx0, lx1 - lx0, dx + (dw - (lx1 - lx0) * scl) / 2);
+                if (tight && (lx1 - lx0) * scl > dw)
+                {
+                    sc.items.back().dx = dx;
+                    sc.items.back().stretchX = dw / ((lx1 - lx0) * scl);
+                }
             };
             if (cmd && SmButtons::S().on)
             {
@@ -3839,6 +3903,14 @@ int main(int argc, char** argv)
                 sc.bgScreen = 0;
                 sc.bgX = 1;
                 sc.bgY = 140;
+                // (That blue is the band beside each Pokemon in the left column, but the chosen one's orange frame covers
+                // its band: the first band that isn't orange, #245.)
+                if (screens)
+                    for (const int y : { 140, 92, 28 })
+                    {
+                        const uint32_t c = screens[0].pixels[y * 256 + 1];
+                        if ((int)((c >> 16) & 0xFF) <= (int)(c & 0xFF) + 40) { sc.bgY = y; break; }
+                    }
             }
             else if (ran(pt.bag)) alone("bag", 0);       // the touch screen: the pockets, which LEFT and RIGHT reach
             else if (ran(pt.summary)) alone("summary", 0);
@@ -4006,6 +4078,23 @@ int main(int argc, char** argv)
             only("top", 0);
             sc.wide = worldWide;
             sc.weatherObj = pt.Weather(funcWatch, 4); // rain, snow, ...: repeated to the view's edges
+            static const bool noWeatherFix = getenv("SSR_TEST_NO_WEATHER_FIX") != nullptr; // (tests: the before picture)
+            sc.weatherBg = !noWeatherFix && pt.AnyRan(funcWatch, pt.dustBg, 4) ? LAYER_BG2 : 0;
+            // (A weather's shade over the whole screen leaves the first and last columns unshaded: they take their
+            // neighbours' colours, so no dark line runs down the edges of the 4:3 picture.)
+            if (!noWeatherFix && screens && screens[0].pixels && pt.AnyRan(funcWatch, pt.shadeBg, 4))
+            {
+                uint32_t* px = const_cast<uint32_t*>(screens[0].pixels);
+                for (int y = 0; y < 192; y++) { px[y * 256] = px[y * 256 + 1]; px[y * 256 + 255] = px[y * 256 + 254]; }
+            }
+            if (getenv("SSR_LAYER_HIST") && frame % 60 == 0 && screens && screens[0].flags)
+            {
+                int n[16] = {}, edge[16] = {};
+                for (int i = 0; i < 256 * 192; i++) { const int c = LayerClass(screens[0].flags[i]) & 15; n[c]++; if ((i & 255) < 8 || (i & 255) > 247) edge[c]++; }
+                fprintf(stderr, "[layers] frame %u weather %d:", (unsigned)frame, (int)sc.weatherObj);
+                for (int i = 1; i < 16; i++) if (n[i]) fprintf(stderr, " bg%d=%d (edges %d)", i, n[i], edge[i]);
+                fprintf(stderr, "\n");
+            }
             if (wideView && funcWatch.Ran(pt.startMenu, 2))
             {
                 // The X menu (its box x 154-253, y 0-181 of the top screen) stands against the
@@ -4655,6 +4744,7 @@ int main(int argc, char** argv)
                 if (sectionActive("field")) singleFieldFrame = rc_current_frame();
                 sc.wide = viewWidth > 256.5f && (fieldActive() || (singleFieldFrame && rc_current_frame() - singleFieldFrame < 20));
                 if (sc.wide && screens) sc.weatherObj = MergedParticleWeather(screens[0]);
+                if (sc.wide && probeActive(probeLeaves)) sc.weatherRepeat = LAYER_BG2 | LAYER_BG3; // (as below)
             }
             return sc;
         }
@@ -4690,10 +4780,16 @@ int main(int argc, char** argv)
             const uint32_t edge = tb ? (tb[100 * 256 + 5] & 0xFFFFFF) : 0x188241;
             const uint32_t frame = tb ? (tb[100 * 256 + 3] & 0xFFFFFF) : 0x494949;
             const int px0 = 5, pw = 158, ph = 186;
-            const float menuScale = viewWidth >= 300 ? 0.8f : 0.75f;
-            const float menuX = viewWidth >= 300 ? 128 + viewWidth / 2 - pw * menuScale - 2 : 256 - pw * menuScale - 4;
-            const float menuY = (192 - ph * menuScale) / 2;
-            Element back{ -1, 0, 0, pw, ph, menuX, menuY, menuScale, 0, 255, false };
+            // Flush with the view's right edge. With the Running Shoes button (a bar as wide as the
+            // panel under it, its key and state under that: see shoesPix) the two stand as one
+            // column in the middle of the view's height, a little smaller to fit.
+            const float menuScale = shoesSeen || viewWidth < 300 ? 0.75f : 0.8f;
+            const float menuX = 128 + viewWidth / 2 - pw * menuScale;
+            const float below = shoesSeen ? SHOES_GAP + (SHOES_H - 4) * menuScale + SHOES_LABEL : 0;
+            const float menuY = (192 - ph * menuScale - below) / 2;
+            // (The backing runs on past the view's edge, so the panel meets it whatever the
+            // rounding to whole pixels, the outline there off the view.)
+            Element back{ -1, 0, 0, pw + 2, ph, menuX, menuY, menuScale, 0, 255, false };
             back.keys[0] = edge;
             back.border = true;
             sc.items.push_back(back);
@@ -5511,6 +5607,18 @@ int main(int argc, char** argv)
                 sc.items.push_back(el);
             }
         }
+        else if (sectionActive("OVY_108"))
+            // The Safari Zone's Area Customizer and the placing of its objects (overlay 108, theirs
+            // alone): the chosen area on the top screen, the areas to arrange on the touch screen.
+            // Both side by side the whole time. (The top screen's card stood there alone, and what
+            // was being arranged could not be seen.)
+            sc = Stack("safari-areas", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
+        else if (sectionActive("OVY_29"))
+            // Mom's savings (overlay 29, the overworld's touch screen while money goes into or out
+            // of the bank): the saved and the held money on the top screen, the keypad for the
+            // amount on the touch screen. Both side by side. (The overworld stood alone with the
+            // money windows, and the keypad could not be seen.)
+            sc = Stack("bank", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
         else if (athlonNow)
         {
             // The Pokeathlon: both screens side by side, as the SIDE layout shows them (the
@@ -5518,6 +5626,13 @@ int main(int argc, char** argv)
             // the touch screen; one of them alone always hid something).
             sc = Stack("pokeathlon", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
         }
+        else if (sectionActive("OVY_68"))
+            // The move relearner and the move tutors (overlay 68, theirs alone): the Pokemon's
+            // moves on the top screen, the moves to teach and what each does on the touch screen.
+            // Both side by side the whole time. (Left to the safety net below, the list showed only
+            // while the game waited on the touch screen, and every press of the d-pad down the
+            // list put the top screen back alone.)
+            sc = Stack("relearner", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
         else if (menuReturn > 0)
             startMenu();
         else if (probeActive(probeStartMenuWait) && !appBottomNow)
@@ -5590,6 +5705,10 @@ int main(int argc, char** argv)
         // Snow, rain and sand are sprites. Repeat them beside the screen, as Platinum and the
         // Black games do from their weather functions (see Scene::weatherObj).
         if (sc.wide && screens) sc.weatherObj = MergedParticleWeather(screens[0]);
+        // HeartGold's leaves falling on the Bell Tower while the Kimono Girls dance for Ho-Oh are
+        // backgrounds 2 and 3, a screen wide and scrolled across it: repeated beside the screen
+        // too, instead of each leaf at its edge drawn out into a streak to the view's edge.
+        if (sc.wide && probeActive(probeLeaves)) sc.weatherRepeat = LAYER_BG2 | LAYER_BG3;
         return sc;
     };
     Scene scene;
@@ -5735,6 +5854,97 @@ int main(int argc, char** argv)
     // Pokemon that flies (its slot and personality: the party can change before a town is chosen) and
     // the page FLY was chosen on (where BACK on the towns goes).
     const PokeFly::Game flyGame=PokeFly::For(gameCode);
+    // FREE FLIGHT (see startFreeFlight).
+    struct FreeFlightDs
+    {
+        bool supported = false, on = false, bWas = false;
+        uint32_t addr[5] = {}, saved[5] = {};
+        // The game's: the four functions' first words (checked before patching), its FieldSystem pointer and the offsets
+        // to the player's map object and the map matrix, the three functions the landing asks (Thumb), the field the
+        // landing's job runs in (ownGame: one pk_nds_call_frame is not already given, Diamond / Pearl's).
+        uint32_t orig[5] = {}, fsPtr = 0, terrColl = 0, tileBeh = 0, surfable = 0;
+        int family = -1; // (kFfFamilies: Platinum, Diamond / Pearl, HeartGold / SoulSilver; 3 Black / White, 4 Black 2 / White 2)
+        int npatch = 5;  // (functions patched while flying: Gen 5 one)
+        uint32_t g5GetAt = 0; // (Gen 5: MAP_ATTR_GetAt, the landing's question)
+        // What each function's start becomes while flying: movs r0, #0; bx lr, or a second word too (orig2 / saved2 the
+        // words it replaced).
+        uint32_t patchWord[5] = { 0x47702000u, 0x47702000u, 0x47702000u, 0x47702000u, 0x47702000u }, patchWord2[5] = {}, orig2[5] = {}, saved2[5] = {};
+        int offAvatar = 0x3C, offMapObj = 0x30, offMatrix = 0x2C, offLand = 0xA92;
+        bool resolved = false;
+        bool followerWasHidden = false; // (HeartGold / SoulSilver's following Pokemon, hidden while flying)
+        const PkNdsFieldGame* game = nullptr;
+        PkNdsFieldGame own = {};
+        bool ownGame = false;
+        float zoom = 1.0f;
+        uint32_t since = 0;
+        // Landing (B): 1 settling (no keys for a few frames), 2 asking the game about the ground under and around
+        // (job), 3 gliding to the spot it found.
+        int landing = 0, landWait = 0, landJob = 0, lastDir = 0;
+        int targetX = 0, targetZ = 0;
+        int tx[8] = {}, tz[8] = {}, nTiles = 0;
+        int ring = 0; // (0: the ground under and beside; then rings of 8 further out, see kRings)
+        int seekFromX = 0, seekFromZ = 0, seekDir = 0, seekTries = 0;
+        float lift = 0; // (the player raised, in the game's units, above the ground: flying over the trees)
+        // The Pokemon flown on, in the player's place: the party's flyer as HeartGold / SoulSilver's following
+        // Pokemon draw it (their sprites, from a HeartGold or SoulSilver among the ROMs), S, S', N, N', W, W'.
+        HgssFollow::Source hgss;
+        int hgssState = 0; // 0 not looked for, 1 found, 2 none
+        int mountNational = 0, mountSize = 0;
+        std::vector<uint32_t> mount[6];
+        int facing = 1; // (DIR_NORTH 0, SOUTH 1, WEST 2, EAST 3)
+        // The clouds (as the GBA games' Free Flight): where the sheet is, in the top screen's pixels, and the player's last
+        // place in the world (its units: 16 a tile, a pixel at the game's own camera).
+        double cloudX = 0, cloudY = 0;
+        // The player riding (the game's own surfing pose, from its cart: HgssFollow::Source::RiderArgb), N, S, W, E.
+        std::vector<uint32_t> rider[4];
+        int riderFemale = -1; // (the gender loaded; -1 none)
+        bool riderOk = false;
+        // EXPLORED: the maps (Gen 4 map headers, Gen 5 zones) the player has stood on, noted while playing
+        // (<save>.explored, 8192 bits, the last one set once a save from before is seeded); while flying, clouds cover the
+        // rest and the void past the map's edges.
+        std::vector<uint8_t> explored = std::vector<uint8_t>(1024, 0);
+        bool exploredDirty = false;
+        int offObjMan = 0x38, offRunning = 0x68;
+        int32_t cloudPrevX = 0, cloudPrevZ = 0;
+        bool cloudPrev = false;
+        bool moving = false;
+    } freeFlight;
+    {
+        // The game's family by its code; the functions and the FieldSystem are found when it takes off (ffResolve).
+        if (gameCode.size() == 4)
+        {
+            const std::string f = gameCode.substr(0, 3);
+            if (f == "CPU") freeFlight.family = 0;
+            else if (f == "ADA" || f == "APA") freeFlight.family = 1;
+            else if (f == "IPK" || f == "IPG") freeFlight.family = 2;
+            else if (f == "IRB" || f == "IRA" || f == "IRE" || f == "IRD")
+            {
+                const PkNdsFieldGame* g = pk_nds_field_game(gameCode.c_str(), companionRevision);
+                if (g && g->gen == 5) freeFlight.family = f == "IRE" || f == "IRD" ? 4 : 3;
+            }
+        }
+        freeFlight.supported = freeFlight.family >= 0;
+        // (Gen 4's struct offsets, as kFfFamilies below: for noting the maps walked on before any flight.)
+        static const int offs[3][6] = { { 0x3C, 0x30, 0x38, 0x2C, 0xA92, 0x68 }, { 0x38, 0x2C, 0x34, 0x28, 0xA92, 0x64 }, { 0x40, 0x30, 0x3C, 0x30, 0x964, 0x6C } };
+        if (freeFlight.family >= 0 && freeFlight.family < 3)
+        {
+            const int* o = offs[freeFlight.family];
+            freeFlight.offAvatar = o[0]; freeFlight.offMapObj = o[1]; freeFlight.offObjMan = o[2]; freeFlight.offMatrix = o[3]; freeFlight.offLand = o[4]; freeFlight.offRunning = o[5];
+        }
+        else if (freeFlight.family >= 3)
+        {
+            if (const PkNdsFieldGame* g = pk_nds_field_game(gameCode.c_str(), companionRevision)) freeFlight.fsPtr = g->fieldSystemPtr;
+        }
+        if (freeFlight.supported && !opt.noSave)
+        {
+            if (FILE* ef = fopen((opt.save + ".explored").c_str(), "rb"))
+            {
+                std::vector<uint8_t> b(1024);
+                if (fread(b.data(), 1, 1024, ef) == 1024) freeFlight.explored = b;
+                fclose(ef);
+            }
+        }
+    }
     int flyCheckJob=0,flyJob=0,flyWait=0,flySlot=-1,flyBackPage=0;
     uint32_t flyPersonality=0;
     std::vector<int> flyOpen;
@@ -5752,7 +5962,17 @@ int main(int argc, char** argv)
     SDL_FingerID overlayFingerId=0;
     SDL_Texture* companionTexture=nullptr;
     int companionDiagnosticReady=-1,companionDiagnosticCount=-1;
-    auto liveCompanionWanted = [&]() {return cfg.liveCompanion||cfg.companionOverlay||cfg.partyHud||cfg.statusBar||nuzlocke.Enabled()||DsDisplayState::Mode(secondDisplay.State())==4;};
+    // TWO SCREENS, DS SPLIT (an AYN Thor's bottom screen): the touch screen there with a button under it
+    // that swaps it for the Companion Window and back, as PokeDaisy has it; the top screen stays on the
+    // first display. The picture: the touch screen three times over (SPLIT_W x SPLIT_H), the button's bar under it.
+    enum { SPLIT_W = 768, SPLIT_H = 576, SPLIT_BAR = 96 };
+    bool splitCompanion = getenv("SSR_TEST_SPLITCOMPANION") != nullptr, splitDown = false;
+    Canvas splitCanvas, splitBar;
+    std::vector<uint32_t> splitPx;
+    unsigned splitDrawnVersion = ~0u;
+    int splitDrawnTab = -1, splitBarFor = -1, splitTabRects[6][4] = {};
+    auto liveCompanionWanted = [&]() {return cfg.liveCompanion||cfg.companionOverlay||cfg.partyHud||cfg.statusBar||nuzlocke.Enabled()||cfg.levelCapWarn||DsDisplayState::Mode(secondDisplay.State())==4
+                                             ||(splitCompanion&&DsDisplayState::Mode(secondDisplay.State())==2);};
     // The live companion (COMPANION WINDOW, HUD, STATUS BAR): its picture from the latest read, the
     // window's tab (Battle while a battle runs, then back) and where it was drawn, for taps.
     Menu::CompanionView liveView; unsigned liveViewVersion = ~0u;
@@ -5796,6 +6016,18 @@ int main(int argc, char** argv)
             for (size_t i = 0; i < count; i++) readHash = (readHash ^ bytes[i]) * 1099511628211ULL;
             return true;
         });
+        // (An HG-Engine hack without the engine's save changes: its save read as HeartGold's from now on,
+        // FullDex Nav's Repel too.)
+        if (companionSnapshot.heartGoldSave) companionProfile = Companion::WithoutEngineSave(companionProfile);
+        // (An HG-Engine hack's Pokemon in a form, as a regional one: its form's own record, so its
+        // icon, types, stats and moves are the form's.)
+        if (companionMetadata.engine.on)
+        {
+            for (auto& mon : companionSnapshot.party)
+                if (mon.form > 0 && !mon.egg) mon.species = companionMetadata.engine.FormSpecies(mon.species, mon.form);
+            for (auto& b : companionSnapshot.battlers) // (a battler too, as a Mega once it evolves)
+                if (b.form > 0 && b.species) b.species = companionMetadata.engine.FormSpecies(b.species, b.form);
+        }
         // (A Pokemon the game is changing as it was read, its friendship as you walk, its HP in a
         // battle, fails its checksum for that moment and is left out: the party as last read is kept
         // then, so no slot drops out and comes back on the HUD and the window.)
@@ -5876,9 +6108,10 @@ int main(int argc, char** argv)
             for (const auto& item : snap.items) if (item.pocket == (int)pk) { pocket.stacks++; pocket.total += item.quantity; }
             cv.pockets.push_back(pocket);
         }
-        for (bool b : snap.seen) cv.seen += b;
-        for (bool b : snap.caught) cv.caught += b;
-        cv.dexTotal = companionProfile.maxSpecies;
+        // (The Pokedex's own entries: an HG-Engine hack's forms and unused numbers left out.)
+        for (size_t id = 0; id < snap.seen.size(); id++) if (companionMetadata.InDex((int)id, companionProfile.maxSpecies)) cv.seen += snap.seen[id];
+        for (size_t id = 0; id < snap.caught.size(); id++) if (companionMetadata.InDex((int)id, companionProfile.maxSpecies)) cv.caught += snap.caught[id];
+        cv.dexTotal = companionMetadata.DexCount(companionProfile.maxSpecies);
         cv.badges = snap.badges;
         cv.place = snap.map > 0 ? title(companionMetadata.PlaceName(snap.map)) : std::string(); // (map 0: none yet, as before a game is loaded)
         cv.area = snap.locationLive ? "" : "Where you last went through a door";
@@ -5917,7 +6150,33 @@ int main(int argc, char** argv)
             cv.battleLines = CompanionBattle::Lines(snap, companionMetadata);
         }
     };
-    const auto companionGuide=Companion::GuideFor(gameCode);
+    const auto companionGuide=companionMetadata.Guide(gameCode);
+    // (A ROM hack's own boss teams, from its trainers (TRAINER TEAMS' key trainers): the cart data's
+    // are HeartGold's and Platinum's, and a hack's FALKNER (Heartfelt Gold's) has other Pokemon.
+    // A hack without its game's eight leaders (Mythic Silver's gyms are others) has none here, as
+    // the badges would point at the wrong one. The answer is read before the next is looked up.)
+    Companion::Gen4Boss hackBoss;
+    int hackGyms = -1; // (-1: not looked at yet; 1: the eight leaders found by their names)
+    auto findBoss = [&](const char* name, bool heartGold) -> const Companion::Gen4Boss* {
+        if (!opt.romHack && !companionMetadata.engine.on) return Companion::FindGen4Boss(name, heartGold);
+        if (hackGyms < 0)
+        {
+            static const char* const johto[8] = {"FALKNER","BUGSY","WHITNEY","MORTY","CHUCK","JASMINE","PRYCE","CLAIR"};
+            static const char* const sinnoh[8] = {"ROARK","GARDENIA","FANTINA","MAYLENE","WAKE","BYRON","CANDICE","VOLKNER"};
+            hackGyms = 1;
+            for (int i = 0; i < 8; i++) if (companionMetadata.KeyTeam(heartGold ? johto[i] : sinnoh[i]).empty()) hackGyms = 0;
+        }
+        if (!hackGyms) return nullptr;
+        const auto team = companionMetadata.KeyTeam(name);
+        if (team.empty()) return nullptr;
+        hackBoss = {};
+        hackBoss.name = name;
+        hackBoss.count = (int)std::min<size_t>(6, team.size());
+        for (int i = 0; i < hackBoss.count; i++) hackBoss.team[i] = {team[i].level, team[i].species};
+        return &hackBoss;
+    };
+    // (LEVEL CAP: the next boss's highest level, the first number in NEXT BOSS's hint; 0: not known for this game.)
+    std::function<int()> levelCap;
     // (GUIDE's NEXT BOSS: the next gym, or the League, from the save's badges. Black's
     // Striaton leader follows the starter; the gen 4 games' first leaders are fixed.)
     struct GuideBoss { std::string title, hint, answer; bool any = false; };
@@ -5931,10 +6190,29 @@ int main(int argc, char** argv)
             else if (m.species >= 498 && m.species <= 500) starter = 2;
             else if (m.species >= 501 && m.species <= 503) starter = 3;
         }
+        // (After the Elite Four's first teams, their rematch once you are Champion, from the game's own trainers: #220.)
+        auto rematchLine = [&](std::initializer_list<const char*> names) -> std::string {
+            int high = 0; std::string parts;
+            for (const char* name : names)
+            {
+                const auto team = companionMetadata.KeyTeamRematch(name);
+                if (team.empty()) continue;
+                int lo = 0, hi = 0;
+                for (const auto& m : team) if (m.level > 0) { lo = lo ? std::min(lo, (int)m.level) : m.level; hi = std::max(hi, (int)m.level); }
+                if (!hi) continue;
+                high = std::max(high, hi);
+                std::string n = name; for (char& c : n) if (c == '_') c = ' ';
+                parts += (parts.empty() ? "" : ", ") + n + " Lv " + std::to_string(lo) + (hi != lo ? "-" + std::to_string(hi) : "");
+            }
+            if (parts.empty()) return "";
+            return "\n" + GuideText::Fmt(GuideText::Tr("Rematch once you are Champion (highest Lv {0}): {1}."), { std::to_string(high), parts });
+        };
         if (gameCode == "IRBO")
         {
             const Companion::BlackBossInfo b = Companion::BlackNextBoss(companionSnapshot.badges, best, starter);
-            GuideBoss g; g.title = b.title; g.hint = b.hint; g.answer = b.answer; g.any = b.any; return g;
+            GuideBoss g; g.title = b.title; g.hint = b.hint; g.answer = b.answer; g.any = b.any;
+            if (g.any && companionSnapshot.badges >= 8) g.answer += rematchLine({ "SHAUNTAL", "GRIMSLEY", "MARSHAL", "CAITLIN" });
+            return g;
         }
         const bool hg = gameCode == "IPKE" || gameCode == "IPGE";
         if (!hg && gameCode != "CPUE") return {};
@@ -5958,7 +6236,7 @@ int main(int argc, char** argv)
         };
         auto displayName = [](const char* name) { std::string s = name; for (char& c : s) if (c == '_') c = ' '; return s; };
         auto makeBoss = [&](const char* name, const char* where) -> GuideBoss {
-            const Companion::Gen4Boss* b = Companion::FindGen4Boss(name, hg);
+            const Companion::Gen4Boss* b = findBoss(name, hg);
             if (!b) return {};
             const auto team = bossAnswer(*b);
             GuideBoss g; g.any = true;
@@ -5972,12 +6250,13 @@ int main(int argc, char** argv)
             GuideBoss g; int high = 0; std::string lines;
             for (int i = 0; i < n; i++)
             {
-                const Companion::Gen4Boss* b = Companion::FindGen4Boss(names[i], hg);
+                const Companion::Gen4Boss* b = findBoss(names[i], hg);
                 if (!b) continue;
                 const auto team = bossAnswer(*b);
                 high = std::max(high, team.second);
                 if (!lines.empty()) lines += "\n";
-                lines += displayName(names[i]) + ": " + team.first;
+                { std::string nm = displayName(names[i]); bool start = true; for (char& c : nm) { c = start ? (char)std::toupper((unsigned char)c) : (char)std::tolower((unsigned char)c); start = c == ' '; }
+                  lines += nm + ": " + team.first; } // (Bertha, as the rematch line has it, not BERTHA)
             }
             if (lines.empty()) return {};
             g.any = true;
@@ -5998,7 +6277,7 @@ int main(int argc, char** argv)
             {
                 static const char* const e4[] = {"WILL","KOGA","BRUNO","KAREN","LANCE"};
                 GuideBoss g = e4Card(e4, 5);
-                if (g.any) g.answer += "\n" + GuideText::Tr("After LANCE: the KANTO GYMS (BROCK first).");
+                if (g.any) g.answer += "\n" + GuideText::Tr("After LANCE: the KANTO GYMS (BROCK first).") + rematchLine({ "WILL", "KOGA", "BRUNO", "KAREN", "LANCE" });
                 return g;
             }
             if (badges < 16) return makeBoss(kanto[badges - 8], kwhere[badges - 8]);
@@ -6008,13 +6287,25 @@ int main(int argc, char** argv)
         static const char* const swhere[] = {"OREBURGH CITY GYM","ETERNA CITY GYM","HEARTHOME CITY GYM","VEILSTONE CITY GYM","PASTORIA CITY GYM","CANALAVE CITY GYM","SNOWPOINT CITY GYM","SUNYSHORE CITY GYM"};
         if (badges < 8) return makeBoss(sinnoh[badges], swhere[badges]);
         static const char* const ptE4[] = {"AARON","BERTHA","FLINT","LUCIAN","CYNTHIA"};
-        return e4Card(ptE4, 5);
+        GuideBoss g = e4Card(ptE4, 5);
+        if (g.any) g.answer += rematchLine({ "AARON", "BERTHA", "FLINT", "LUCIAN", "CYNTHIA" });
+        return g;
+    };
+    levelCap = [&]() -> int {
+        static const int test = getenv("SSR_TEST_LEVELCAP") ? atoi(getenv("SSR_TEST_LEVELCAP")) : 0;
+        if (test > 0) return test;
+        if (!companionSnapshot.ready) return 0;
+        const GuideBoss g = guideNextBoss();
+        if (!g.any) return 0;
+        for (size_t i = 0; i < g.hint.size(); i++)
+            if (g.hint[i] >= '0' && g.hint[i] <= '9') { int v = 0; while (i < g.hint.size() && g.hint[i] >= '0' && g.hint[i] <= '9') v = v * 10 + (g.hint[i++] - '0'); return v; }
+        return 0;
     };
     // (GUIDE's GYMS for the gen 4 games: each leader's team, from the same cart data.)
     auto guideGen4Team = [&](const char* name) -> std::string {
         const bool hg = gameCode == "IPKE" || gameCode == "IPGE";
         if (!hg && gameCode != "CPUE") return "";
-        const Companion::Gen4Boss* b = Companion::FindGen4Boss(name, hg);
+        const Companion::Gen4Boss* b = findBoss(name, hg);
         if (!b) return "";
         std::string out;
         for (int i = 0; i < b->count; i++)
@@ -6090,29 +6381,29 @@ int main(int argc, char** argv)
     // (PAGE_KEYS, controls.h). Items a platform does not have are left out of its pages.
     enum
     {
-        M_RESUME, M_LAYOUT, M_LARGE, M_FPS60, M_FULLSCREEN, M_SMOOTH, M_WIDE, M_WIDEMAP, M_BATTLEBUTTONS, M_NAVSTYLE, M_ENCSHOWN,
+        M_RESUME, M_LAYOUT, M_LARGE, M_FPS60, M_FULLSCREEN, M_SMOOTH, M_WIDE, M_WIDEMAP, M_BATTLEBUTTONS, M_NAVSTYLE, M_ENCSHOWN, M_REPELPROMPT, M_LEVELCAPWARN,
         M_WIDELINES, M_AUTODETAIL, M_WIDEGPU, M_GPU3D, M_SHOWFPS, M_BUTTONS, M_PADTOUCH, M_EMULATION,
-        M_CONTROLS, M_TOUCHLAYOUT, M_STARTBTN, M_FAST, M_FFLOWRES, M_SAVESTATE, M_LOADSTATE, M_RESET, M_QUIT,
+        M_CONTROLS, M_TOUCHLAYOUT, M_STARTBTN, M_FAST, M_FFLOWRES, M_SAVESTATE, M_LOADSTATE, M_RESET, M_QUIT, M_DIAGNOSTICS,
         M_DISPLAY, M_LANGUAGE, M_SOUND, M_GRAPHICS, M_CONTROLMENU, M_BACK, M_CHEATS, M_NOTHING,
-        M_VOLUME, M_MUSIC, M_EFFECTS, M_MUSICQUIET, M_SONGNAMES, M_FFMUTE, M_ASPECT, M_RA, M_RA_ON, M_RA_ACCOUNT, M_RA_GAME, M_RA_LOGIN, M_RA_TYPED, M_RA_CANCEL, M_RA_BANNER, M_BOTHVER,
+        M_VOLUME, M_MUSIC, M_EFFECTS, M_MUSICQUIET, M_SONGNAMES, M_FFMUTE, M_ASPECT, M_RA, M_RA_ON, M_RA_ACCOUNT, M_RA_GAME, M_RA_LOGIN, M_RA_TYPED, M_RA_CANCEL, M_RA_BANNER, M_BOTHVER, M_HMANYWHERE,
         M_RA_LIST, M_ACH_POINTS, M_ACH_STATUS, M_ACH_RARITY,
         M_CSEARCH, M_SEARCH_LETTER, M_SEARCH_DELETE, M_SEARCH_SPACE, M_SEARCH_CLEAR, M_SEARCH_DONE,
         M_CDETAIL_TOGGLE, M_CINFO, M_BACKUPS, M_RESTORE_CONFIRM, M_LOAD_CONFIRM,
         M_MATCHUPS, M_TYPE1, M_TYPE2, M_SECOND_SCREEN, M_UISIZE,
-        M_COMPANION, M_CPARTY, M_CBAG, M_CDEX, M_CLOCATION, M_CMAP, M_CENCOUNTERS, M_REFERENCE, M_REFERENCE_KIND, M_REFERENCE_QUERY, M_CPOCKET, M_CDEX_FILTER, M_CDEX_TYPE, M_CBATTLE, M_CGUIDE, M_CGUIDE_REVEAL, M_CGUIDE_NEXT, M_CGUIDE_HERE, M_NUZLOCKE, M_RUN_ENABLED, M_RUN_RESET, M_RUN_RESET_CONFIRM, M_QUICK_ACTIONS, M_OPEN_PC, M_FLY, M_HUB_SAVE, M_HUB_LOAD, M_HUB_CHEATS, M_HUB_FAST, M_HUB_SETTINGS, M_HUB_QUIT,
+        M_COMPANION, M_CPARTY, M_CBAG, M_CDEX, M_CLOCATION, M_CMAP, M_CENCOUNTERS, M_REFERENCE, M_REFERENCE_KIND, M_REFERENCE_QUERY, M_CPOCKET, M_CDEX_FILTER, M_CDEX_TYPE, M_CDEX_SEARCH, M_CBATTLE, M_CGUIDE, M_CGUIDE_REVEAL, M_CGUIDE_NEXT, M_CGUIDE_HERE, M_NUZLOCKE, M_RUN_ENABLED, M_RUN_RESET, M_RUN_RESET_CONFIRM, M_QUICK_ACTIONS, M_OPEN_PC, M_FLY, M_HUB_SAVE, M_HUB_LOAD, M_HUB_CHEATS, M_HUB_FAST, M_HUB_SETTINGS, M_HUB_QUIT,
         M_QUIT_YES, M_RESET_YES, // (QUIT GAME / RESET GAME asked first: PAGE_QUIT_CONFIRM)
         M_SHORTCUTS, // (CONTROLS: Fulldex's own four shortcuts, opening KEYS AND BUTTONS at them)
         M_EXTRAS, M_EXTRA0=92000, M_EXTRA_END=92007, M_PLAYBACK=93000, M_FAST_SPEED, M_SMART_FAST, M_SLOW_MOTION, M_REWIND_MB, M_REWIND, M_TURBO_A, M_SCREEN_FILTER, M_COMPANION_OVERLAY, M_PARTY_HUD, M_STATUS_BAR, M_LIVE_GLASS, M_FAST_BUTTON, M_ZOOM, M_ZOOM_TEXT,
         M_STATES, M_SLOT_SAVE, M_SLOT_LOAD, M_SLOT_PREVIOUS, M_UNDO_LOAD, M_AUTO_STATE, M_AUTO_RESUME,
         M_KEY0=94000, M_KEY_LAYER=94900, M_KEY_SPACE, M_KEY_DEL, M_KEY_DONE, M_KEY_SYMBOLS, // (the keyboard's keys, Menu::keyGrid: SEARCH, the log in)
-        M_FLY0=96000, M_CPARTY0=80000, M_CDEX0=81000, M_CITEM0=83000, M_RRESULT0=86000, M_SLOT0=90000, M_GUIDE0=91000, M_CGUIDE_GYM0=91100,
+        M_FLY0=96000, M_FREEFLIGHT=95990, M_CFORM0=97000, M_CPARTY0=80000, M_CDEX0=81000, M_CITEM0=83000, M_RRESULT0=86000, M_SLOT0=90000, M_GUIDE0=91000, M_CGUIDE_GYM0=91100,
         M_BACKUP0 = 70000,
         M_CHEAT0 = 1000, // (M_CHEAT0 + i: cheat i, CHEATS)
         M_ACH0 = 30000,  // (M_ACH0 + i: achievement i, ACHIEVEMENTS)
         M_CHEAT_ON = 49000, // ON NOW: every cheat that is on, from any folder
         M_CFOLDER0 = 50000  // (M_CFOLDER0 + i: folder i of the cheat database)
     };
-    enum { PAGE_MAIN, PAGE_KEYS, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_CHEATS, PAGE_RA, PAGE_SOUND, PAGE_RA_LIST, PAGE_RA_DETAIL, PAGE_CSEARCH, PAGE_CDETAIL, PAGE_CINFO, PAGE_BACKUPS, PAGE_RESTORE_CONFIRM, PAGE_LOAD_CONFIRM, PAGE_MATCHUPS, PAGE_COMPANION, PAGE_CPARTY, PAGE_CMON, PAGE_CBAG, PAGE_CDEX, PAGE_CDEXDETAIL, PAGE_CLOCATION, PAGE_PLAYBACK, PAGE_STATES, PAGE_SLOT, PAGE_CBATTLE, PAGE_CGUIDE, PAGE_CGUIDEENTRY, PAGE_NUZLOCKE, PAGE_RUN_CONFIRM, PAGE_QUICK_ACTIONS, PAGE_EXTRAS, PAGE_CITEM, PAGE_REFERENCE, PAGE_RSEARCH, PAGE_RDETAIL, PAGE_CMAP, PAGE_CENCOUNTERS, PAGE_HUB_SAVE, PAGE_HUB_LOAD, PAGE_HUB_CHEATS, PAGE_HUB_SETTINGS, PAGE_HUB_QUIT, PAGE_QUIT_CONFIRM, PAGE_SLOT_REPLACE, PAGE_FLY, PAGE_COUNT };
+    enum { PAGE_MAIN, PAGE_KEYS, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_CHEATS, PAGE_RA, PAGE_SOUND, PAGE_RA_LIST, PAGE_RA_DETAIL, PAGE_CSEARCH, PAGE_CDETAIL, PAGE_CINFO, PAGE_BACKUPS, PAGE_RESTORE_CONFIRM, PAGE_LOAD_CONFIRM, PAGE_MATCHUPS, PAGE_COMPANION, PAGE_CPARTY, PAGE_CMON, PAGE_CBAG, PAGE_CDEX, PAGE_CDEXDETAIL, PAGE_CLOCATION, PAGE_PLAYBACK, PAGE_STATES, PAGE_SLOT, PAGE_CBATTLE, PAGE_CGUIDE, PAGE_CGUIDEENTRY, PAGE_NUZLOCKE, PAGE_RUN_CONFIRM, PAGE_QUICK_ACTIONS, PAGE_EXTRAS, PAGE_CITEM, PAGE_REFERENCE, PAGE_RSEARCH, PAGE_RDETAIL, PAGE_CMAP, PAGE_CENCOUNTERS, PAGE_HUB_SAVE, PAGE_HUB_LOAD, PAGE_HUB_CHEATS, PAGE_HUB_SETTINGS, PAGE_HUB_QUIT, PAGE_QUIT_CONFIRM, PAGE_SLOT_REPLACE, PAGE_FLY, PAGE_DIAGNOSTICS, PAGE_COUNT };
     // UI SIZE's values (Settings::uiSize, ui.h UiScaleFor), in the picker's order; and the height
     // of the display the window is on, which "auto" goes by (not the window's own: a small window on
     // a large screen keeps the menus as they were).
@@ -6138,9 +6429,12 @@ int main(int argc, char** argv)
     FastForwardButton fastButton;
     bool fastInputFocused = true;
     double ffFrameMs = 0; // emulation time of one frame while fast forwarding (see speed)
-    // (The same in two parts: the frame that is shown, which draws its screens, and each of the
-    // hidden ones before it, which cost a third of that.)
-    double ffShownMs = 0, ffHiddenMs = 0;
+    // (The same in parts: the frame that is shown, which draws its screens; the one before it,
+    // which draws the 3D and the widescreen world the picture shows (ffDrawnMs); and each hidden
+    // one before those, which draws nothing. Measured as one, the hidden frames cost more the
+    // fewer a picture held, and two a picture were chosen and dropped by turns: a picture every
+    // refresh, then every second one, and back.)
+    double ffShownMs = 0, ffDrawnMs = 0, ffHiddenMs = 0;
     // Fast forward's pictures are shown this many refreshes of the screen apart (see speed): 1,
     // or more where the frames of one picture take longer than a refresh.
     int ffRefreshes = 1;
@@ -6161,7 +6455,10 @@ int main(int argc, char** argv)
     // 0 and up: that folder of the database, so its codes are listed on their own.
     int cheatWhere = -2; // -4: search results across all folders
     std::vector<char> cheatOpen; // CHEATS: which folders are open (1), as the list shows them
-    std::string cheatQuery,companionQuery;
+    std::string cheatQuery,companionQuery,companionDexQuery;
+    // (The search page, PAGE_RSEARCH: the reference's search or POKEDEX's; Back goes to the page it came from.)
+    std::string* rsearchQuery = &companionQuery;
+    int rsearchBack = PAGE_REFERENCE, rsearchBackItem = M_REFERENCE_QUERY;
     int companionReferenceKind=0,companionReferenceId=0;
     bool companionReferenceReturn=false;
     int searchLetter = 0, cheatDetail = -1;
@@ -6201,6 +6498,7 @@ int main(int argc, char** argv)
     bool ctlResetAsk = false; // (RESET ALL chosen once: the next choice of it resets, anything else not)
     (void)ctlRowBack;
     bool confirmReset = false; // PAGE_QUIT_CONFIRM asks about RESET GAME (else QUIT GAME)
+    int diagResult = 0;        // PAGE_DIAGNOSTICS: 1 copied, 2 saved only, 3 neither
     int loadFromSlot = -1;     // PAGE_LOAD_CONFIRM opened from LOAD's grid: that slot (back returns to it)
 #ifndef __SWITCH__
     // SCREEN LAYOUT's eight choices: MERGED, HYBRID with the large screen chosen automatically, the
@@ -6550,6 +6848,13 @@ int main(int argc, char** argv)
             if (padName.size() > 11 && padName.compare(padName.size() - 11, 11, " CONTROLLER") == 0) padName.resize(padName.size() - 11);
             link(M_CONTROLMENU, "CONTROLS", Glass::I_PAD, padName, "Keys and buttons, shortcuts, touch",
                  "Opens the Controls settings: your keys and controller buttons, Fulldex's shortcuts, the START button and the touch controls.");
+            // (A bug report is rare: a row here, not an eleventh tile that would shrink the pause menu's grid.)
+            add(M_DIAGNOSTICS, "REPORT A BUG", "");
+            MenuItem& report = menu.items.back();
+            report.kind = Menu::K_ACTION;
+            report.icon = Glass::I_BUG;
+            report.sub = "Version, device and the end of game.log";
+            report.desc = "Copies the version, platform, game, display settings and the last 200 lines of game.log to the clipboard, and writes diagnostics.txt beside the log. Paste it into Discord or a GitHub issue.";
         }
         else if (menuPage == PAGE_HUB_QUIT)
         {
@@ -6564,6 +6869,14 @@ int main(int argc, char** argv)
             add(M_BACK, "CANCEL", "");
             menu.style = 2; // (a card with two buttons: Menu::DrawDialog)
             menu.dialogIcon = confirmReset ? Glass::I_REWIND : Glass::I_POWER;
+        }
+        else if (menuPage == PAGE_DIAGNOSTICS)
+        {
+            // (A card that says what happened, with the game still paused: COPY AGAIN or CLOSE.)
+            add(M_DIAGNOSTICS, "COPY AGAIN", "");
+            add(M_BACK, "CLOSE", "");
+            menu.style = 2;
+            menu.dialogIcon = Glass::I_BUG;
         }
         else if(menuPage==PAGE_EXTRAS)
         {
@@ -6642,6 +6955,9 @@ int main(int argc, char** argv)
             toggle(M_ENCSHOWN, "ENCOUNTERS ON SCREEN", Glass::I_INFO, Menu::P_NONE, cfg.encountersShown,
                    "How many wild Pokemon you have met, in a corner of the picture as you play (FullDex Nav's Encounters).",
                    "Its Encounters app switches this too, and sets the count back to 0.");
+            toggle(M_REPELPROMPT, "REPEL PROMPT", Glass::I_INFO, Menu::P_NONE, cfg.repelPrompt,
+                   "When a Repel wears off and the Bag has another, FullDex Nav opens on its Repel app: A uses one, B closes it.",
+                   "Black 2 and White 2 ask by themselves.");
             toggle(M_ZOOM, "ZOOM AND LOOK AROUND", Glass::I_SPARKLE, Menu::P_NONE, cfg.zoom,
                    "A click of the right stick (C on a keyboard) zooms out in steps to show more of the world, and the right stick looks around.",
                    "Text, menus and battles come back close by themselves.");
@@ -6752,7 +7068,7 @@ int main(int argc, char** argv)
         else if(menuPage==PAGE_QUICK_ACTIONS)
         {
             add(M_OPEN_PC,"OPEN PC","");
-            if(flyGame.Supported())add(M_FLY,"FLY","");
+            if(flyGame.Supported()||freeFlight.supported)add(M_FLY,"FLY","");
             add(M_NOTHING,"ONLY WHILE THE FIELD IS FREE","",true);
             add(M_NOTHING,"OTHER ACTIONS NEED FURTHER MAPPING","",true);
             add(M_BACK,"BACK","");
@@ -6776,6 +7092,18 @@ int main(int argc, char** argv)
             menu.items.back().icon=Glass::I_REWIND;
             menu.items.back().desc="Clear what the tracker has noted, to start a new run.";
             menu.items.back().tip="Your game and its save are not changed.";
+            // LEVEL CAP: the next boss's highest level, who is over it, and the warning.
+            {
+                const int cap=levelCap?levelCap():0;
+                section("LEVEL CAP",Glass::I_TROPHY);
+                noted("LEVEL CAP",cap>0?"Lv "+std::to_string(cap):UiLang::Tr("Not known here"));
+                menu.items.back().desc="The highest level in the next gym leader's or Elite Four's team, from your badges.";
+                toggle(M_LEVELCAPWARN,"WARN OVER THE CAP",Glass::I_INFO,Menu::P_NONE,cfg.levelCapWarn,
+                       "A note on screen when a Pok\xC3\xA9mon in your party goes over the level cap.",
+                       "A warning only: the game is not changed.");
+                if(cap>0)for(const auto& m:companionSnapshot.party)if(!m.egg&&m.level>cap)
+                    noted(m.nickname.empty()?companionMetadata.Species(m.species):m.nickname,UiLang::F("Lv {0}: over the cap",{std::to_string(m.level)}));
+            }
             section(UiLang::F("FAINTED  ({0})",{std::to_string(nuzlocke.Deaths().size())}).c_str(),Glass::I_PEOPLE);
             for(auto entry:nuzlocke.Deaths())noted(Cheats::Fit(companionMetadata.Species(entry.second),30),"OUT");
             if(nuzlocke.Deaths().empty())noted("NONE YET","");
@@ -6918,7 +7246,7 @@ int main(int argc, char** argv)
                 for (int i : m.Machines(id))
                 {
                     Menu::CompanionView::DexEntry::Learn l;
-                    l.label = Companion::MachineLabel(m.gen5, i);
+                    l.label = m.MachineName(i);
                     l.move = title(m.Move(m.machineMoves[i]));
                     const auto info = m.MoveData(m.machineMoves[i]);
                     if (info.ready) l.type = info.type;
@@ -6985,10 +7313,12 @@ int main(int argc, char** argv)
             auto dexEntry = [&](int id, bool full = false) {
                 auto title = [](const std::string& t) { return CleanFont::Title(t); };
                 const auto& snap = companionSnapshot;
-                const bool seen = snap.dexReady && id < (int)snap.seen.size() && snap.seen[id];
-                const bool caught = snap.dexReady && id < (int)snap.caught.size() && snap.caught[id];
+                const int dexId = companionMetadata.engine.Base(id); // (a form: as its species)
+                const bool seen = snap.dexReady && dexId < (int)snap.seen.size() && snap.seen[dexId];
+                const bool caught = snap.dexReady && dexId < (int)snap.caught.size() && snap.caught[dexId];
                 Menu::CompanionView::DexEntry e;
                 e.id = id; e.seen = seen; e.caught = caught;
+                if (companionMetadata.engine.on) e.number = companionMetadata.DexNumber(id);
                 e.hidden = !seen && !companionRevealed.count(id);
                 e.name = title(species(id));
                 companionMetadata.MonIcon(id, false, e.icon);
@@ -7011,7 +7341,8 @@ int main(int argc, char** argv)
                     {
                         if (move.move <= 0) continue;
                         Menu::CompanionView::DexEntry::Learn l;
-                        l.level = move.level; l.move = title(companionMetadata.Move(move.move));
+                        // (HG-Engine's level 0: learned as it evolves; -1 here, shown as Evo.)
+                        l.level = move.level == 0 && companionMetadata.engine.on ? -1 : move.level; l.move = title(companionMetadata.Move(move.move));
                         const auto info = companionMetadata.MoveData(move.move);
                         if (info.ready) l.type = info.type;
                         e.learns.push_back(l);
@@ -7098,7 +7429,7 @@ int main(int argc, char** argv)
                        "Game actions from here, as opening the PC, in versions they have been checked with.", "Each one still asks you to choose it.");
                 if (cfg.quickActions && pokeActions.Supported() && !opt.lockstep)
                     link(M_OPEN_PC, "OPEN PC", Glass::I_CHIP, Menu::P_NONE, "", "Open the PC's boxes from here.");
-                if (cfg.quickActions && pokeActions.Supported() && flyGame.Supported() && !opt.lockstep)
+                if (cfg.quickActions && ((pokeActions.Supported() && flyGame.Supported()) || freeFlight.supported) && !opt.lockstep)
                     link(M_FLY, "FLY", Glass::I_GLOBE, Menu::P_NONE, "", "Fly to a town you have been to, as the move does.", "A Pok\xC3\xA9" "mon in your party must know Fly.");
             }
             else if(menuPage==PAGE_REFERENCE)
@@ -7114,13 +7445,26 @@ int main(int argc, char** argv)
                 menu.items.back().icon=Glass::I_GLOBE;
                 menu.items.back().desc="Type part of a name to narrow the list.";
                 auto entries=companionMetadata.ReferenceEntries(companionReferenceKind,companionQuery);
-                section(UiLang::F("RESULTS  ({0})",{std::to_string(entries.size())}).c_str(),Glass::I_INFO);
-                for(const auto& entry:entries)
-                {
-                    add(M_RRESULT0+entry.first,Cheats::Fit(entry.second,32).c_str(),companionReferenceKind==0?std::to_string(entry.first):std::string(),true);
+                // (Trainers, with nothing searched for: the ones that matter most first, their levels beside them.)
+                auto value=[&](int id)->std::string{
+                    if(companionReferenceKind==0){const int n=companionMetadata.DexNumber(id);return n>0?std::to_string(n):std::string("FORM");}
+                    if(companionReferenceKind==4)return companionMetadata.TrainerLevels(id);
+                    return "";
+                };
+                auto result=[&](int id,const std::string& name){
+                    add(M_RRESULT0+id,Cheats::Fit(name,32).c_str(),value(id),true);
                     menu.items.back().kind=Menu::K_LINK;
                     menu.items.back().desc="Open its full entry.";
+                };
+                std::set<int> keyShown;
+                if(companionReferenceKind==4&&companionQuery.empty()&&!companionMetadata.keyTrainers.empty())
+                {
+                    section(UiLang::F("KEY TRAINERS  ({0})",{std::to_string(companionMetadata.keyTrainers.size())}).c_str(),Glass::I_PEOPLE);
+                    for(int id:companionMetadata.keyTrainers){result(id,Companion::Metadata::Name(companionMetadata.trainerNames,id,"TRAINER"));keyShown.insert(id);}
+                    entries.erase(std::remove_if(entries.begin(),entries.end(),[&](const std::pair<int,std::string>& e){return keyShown.count(e.first)>0;}),entries.end());
                 }
+                section(UiLang::F(keyShown.empty()?"RESULTS  ({0})":"OTHER TRAINERS  ({0})",{std::to_string(entries.size())}).c_str(),Glass::I_INFO);
+                for(const auto& entry:entries)result(entry.first,entry.second);
                 if(entries.empty())info("NO MATCHES. CHANGE OR CLEAR THE SEARCH.","NO MATCHES");
             }
             else if(menuPage==PAGE_RDETAIL)
@@ -7163,8 +7507,11 @@ int main(int argc, char** argv)
                         std::string moves;
                         for(int move:mon.moves)if(move)moves+=(moves.empty()?"":", ")+CleanFont::Title(companionMetadata.Move(move));
                         const std::string about=UiLang::F(mon.customMoves?"Its own moves: {0}.":"Moves by level: {0}.",{moves});
-                        row("LEVEL",std::to_string(mon.level),about);
+                        row("LEVEL",mon.level>0?std::to_string(mon.level):std::string("?"),mon.level>0?about:std::string("Your game's data doesn't give this one a fixed level."));
                         if(mon.item)row("HOLDING",companionMetadata.ItemName(mon.item),about);
+                        if(mon.ability>0)row("ABILITY",Companion::Metadata::Name(companionMetadata.abilities,mon.ability,"ABILITY"),about);
+                        static const char* const natureNames[25]={"HARDY","LONELY","BRAVE","ADAMANT","NAUGHTY","BOLD","DOCILE","RELAXED","IMPISH","LAX","TIMID","HASTY","SERIOUS","JOLLY","NAIVE","MODEST","MILD","QUIET","BASHFUL","RASH","CALM","GENTLE","SASSY","CAREFUL","QUIRKY"};
+                        if(mon.nature>=0&&mon.nature<25)row("NATURE",natureNames[mon.nature],about);
                         if(mon.form)row("FORM",std::to_string(mon.form),about);
                         for(int move:mon.moves)if(move)row(companionMetadata.Move(move),"",about);
                     }
@@ -7348,6 +7695,28 @@ int main(int argc, char** argv)
                     const auto& mon=companionSnapshot.party[h];
                     row("HELD BY",mon.nickname.empty()?companionMetadata.Species(mon.species):mon.nickname);
                 }
+                {
+                    // (A TM or HM: the move it teaches, from the ROM's own list.)
+                    const auto& m=companionMetadata;
+                    int machine=-1;
+                    if(m.engine.on&&!m.engine.machines.empty()){for(int i=0;i<(int)m.engine.machineItems.size();i++)if(m.engine.machineItems[i]==companionItem)machine=i;}
+                    else if(!m.gen5&&companionItem>=328&&companionItem<=427)machine=companionItem-328;
+                    if(machine>=0&&machine<(int)m.machineMoves.size())row("TEACHES",CleanFont::Title(m.Move(m.machineMoves[machine])));
+                }
+                // (Where it is found: given, an item ball or hidden, from each map's scripts and events.)
+                const auto& spots=companionMetadata.ItemSpots(companionItem);
+                if(!spots.empty())
+                {
+                    section("WHERE TO FIND",Glass::I_GLOBE);
+                    const size_t most=30;
+                    for(size_t i=0;i<spots.size()&&i<most;i++)
+                    {
+                        std::string how=CleanFont::Title(Companion::Metadata::SpotHow(spots[i].how));
+                        if(spots[i].quantity>1)how+=" x"+std::to_string(spots[i].quantity);
+                        row(CleanFont::Title(Companion::Metadata::Name(companionMetadata.places,spots[i].place,"PLACE")),how);
+                    }
+                    if(spots.size()>most)row("And "+std::to_string(spots.size()-most)+" more places","");
+                }
             }
             else if(menuPage == PAGE_CDEX)
             {
@@ -7375,19 +7744,38 @@ int main(int argc, char** argv)
                            "Only the entries of one type.", "Entries you have not seen are left out while a type is chosen.");
                 }
                 const int typeWanted = dexTypes[companionDexType];
+                add(M_CDEX_SEARCH, "SEARCH", companionDexQuery.empty() ? "EVERYTHING" : Cheats::Fit(companionDexQuery, 18), true);
+                menu.items.back().desc = "Find a Pok\xC3\xA9" "mon by its name or its number.";
+                menu.items.back().icon = Glass::I_SEARCH; menu.items.back().kind = Menu::K_LINK;
                 section("NATIONAL POKEDEX", Glass::I_INFO);
                 auto title = [](const std::string& t) { return CleanFont::Title(t); };
-                for (int id = 1; id <= companionProfile.maxSpecies; id++)
+                const int dexCount = companionMetadata.DexCount(companionProfile.maxSpecies);
+                for (int number = 1; number <= dexCount; number++)
                 {
+                    const int id = companionMetadata.DexSpecies(number); // (an HG-Engine hack's later Pokemon kept 50 on)
                     const bool seen = snap.dexReady && id < (int)snap.seen.size() && snap.seen[id];
                     const bool caught = snap.dexReady && id < (int)snap.caught.size() && snap.caught[id];
                     if (companionDexFilter == 1 && !seen) continue;
                     if (companionDexFilter == 2 && !caught) continue;
                     if (typeWanted >= 0 && ((!seen && !companionRevealed.count(id)) || (companionMetadata.Type(id, 0) != typeWanted && companionMetadata.Type(id, 1) != typeWanted))) continue;
                     Menu::CompanionView::DexEntry e = dexEntry(id);
+                    if (!companionDexQuery.empty())
+                    {
+                        std::string q, n;
+                        for (char ch : companionDexQuery) if (ch != ' ') q += (char)tolower((unsigned char)ch);
+                        bool digits = !q.empty();
+                        for (char ch : q) digits &= ch >= '0' && ch <= '9';
+                        if (digits) { if (atoi(q.c_str()) != number && std::to_string(number).find(q) != 0) continue; }
+                        else
+                        {
+                            if (e.hidden) continue;
+                            for (char ch : e.name) if (ch != ' ') n += (char)tolower((unsigned char)ch);
+                            if (n.find(q) == std::string::npos) continue;
+                        }
+                    }
                     cv.dex.push_back(e);
                     char label[64];
-                    snprintf(label, sizeof label, "%03d  %s", id, e.hidden ? "???" : e.name.c_str());
+                    snprintf(label, sizeof label, "%03d  %s", number, e.hidden ? "???" : e.name.c_str());
                     add(M_CDEX0 + id, label, caught ? "Caught" : seen ? "Seen" : "", true);
                     MenuItem& it = menu.items.back();
                     it.kind = Menu::K_LINK;
@@ -7419,7 +7807,9 @@ int main(int argc, char** argv)
                     it.choice=(int)cv.dex.size()-1;
                     it.noArt=menu.items.size()>3; // (its icon on the first row only)
                 };
-                char number[16];snprintf(number,sizeof number,"#%03d",id);
+                char number[24];
+                if(companionMetadata.DexNumber(id)>0)snprintf(number,sizeof number,"#%03d",companionMetadata.DexNumber(id));
+                else snprintf(number,sizeof number,"FORM");
                 menu.headerNote=number;
                 section("ENTRY",Glass::I_INFO);
                 row(e.name,e.caught?"CAUGHT":e.seen?"SEEN":"NOT SEEN");
@@ -7430,6 +7820,28 @@ int main(int argc, char** argv)
                 for(int i=0;i<6;i++)row(statNames[i],std::to_string(e.base[i]));
                 if(!e.abilities.empty()){section("ABILITIES",Glass::I_SPARKLE);for(const auto& a:e.abilities)row(a,"");}
                 if(!e.evolutions.empty()){section("EVOLUTION",Glass::I_PEOPLE);for(const auto& ev:e.evolutions)row(ev,"");}
+                {
+                    // (An HG-Engine hack's forms: Megas, regional forms and the rest, each with its own
+                    // stats, types, abilities and moves; each opens its own page. A form's: its species too.)
+                    const auto& engine=companionMetadata.engine;
+                    const int base=engine.Base(id);
+                    std::vector<int> others;
+                    if(engine.on){if(base!=id)others.push_back(base);for(int f:engine.Forms(base))if(f!=id)others.push_back(f);}
+                    if(!others.empty())
+                    {
+                        section(base!=id?"ITS SPECIES AND OTHER FORMS":"FORMS",Glass::I_SPARKLE);
+                        for(int f:others)
+                        {
+                            const int t1=companionMetadata.Type(f,0),t2=companionMetadata.Type(f,1);
+                            std::string types=CompanionTypes::Valid(t1)?CleanFont::Title(CompanionTypes::Name(t1)):std::string();
+                            if(CompanionTypes::Valid(t2)&&t2!=t1)types+=" / "+CleanFont::Title(CompanionTypes::Name(t2));
+                            add(M_CFORM0+f,CleanFont::Title(companionMetadata.Species(f)).c_str(),types,true);
+                            MenuItem& it=menu.items.back();
+                            it.kind=Menu::K_LINK;it.preview=Menu::P_CDEXMON;it.choice=(int)cv.dex.size()-1;it.noArt=true;
+                            it.desc="Open its own entry: its stats, abilities and moves.";
+                        }
+                    }
+                }
                 if(!e.found.empty()){section("WHERE TO FIND",Glass::I_GLOBE);for(const auto& f:e.found)row(f.first,f.second);}
                 else if(!e.facts.empty()){section("WHERE TO FIND",Glass::I_GLOBE);row("Not in the wild","");}
                 if(!e.facts.empty()){section("DETAILS",Glass::I_NOTE);for(const auto& f:e.facts)row(f.first,f.second);}
@@ -7444,7 +7856,7 @@ int main(int argc, char** argv)
                         row(w.pct==400?"4x damage":w.pct==200?"2x damage":w.pct==50?"Half damage":w.pct==25?"Quarter damage":"No damage",types);
                     }
                 }
-                if(!e.learns.empty()){section("LEARNS BY LEVEL",Glass::I_PLAY);for(const auto& l:e.learns)row(l.move,"LV "+std::to_string(std::max(1,l.level)));}
+                if(!e.learns.empty()){section("LEARNS BY LEVEL",Glass::I_PLAY);for(const auto& l:e.learns)row(l.move,l.level<0?std::string("EVO"):"LV "+std::to_string(std::max(1,l.level)));}
                 if(!e.machines.empty()){section("TMS AND HMS",Glass::I_CHIP);for(const auto& l:e.machines)row(l.move,l.label);}
                 if(!e.tutors.empty()){section("MOVE TUTORS",Glass::I_PEOPLE);for(const auto& l:e.tutors)row(l.move,"");}
                 if(!e.eggs.empty()){section("EGG MOVES",Glass::I_POKEBALL);for(const auto& l:e.eggs)row(l.move,"");}
@@ -7461,7 +7873,7 @@ int main(int argc, char** argv)
                 Menu::CompanionView& cv = menu.companion;
                 const auto& snap = companionSnapshot;
                 auto title = [](const std::string& t) { return CleanFont::Title(t); };
-                const char* staticTip = "Matchups from types and abilities alone: weather, stat changes and damage are not worked out.";
+                const char* staticTip = "Damage: a share of the target's HP, from both Pok\xC3\xA9" "mon's stats and stat changes. Not counted: weather, items, critical hits, most abilities.";
                 if (!cv.battleMapped)
                 {
                     section("NOT IN THIS GAME YET", Glass::I_GAUGE);
@@ -7509,13 +7921,36 @@ int main(int argc, char** argv)
                             mv.percent = m.known ? m.percent : -1;
                             if (!m.note.empty()) mv.note = CleanFont::Title(m.note) + ".";
                             cv.moves.push_back(mv);
-                            const std::string value = mv.category == 2 ? std::string("Status") : mv.pp == 0 ? std::string("No PP") : MatchText(mv.percent);
+                            std::string value = mv.category == 2 ? std::string("Status") : mv.pp == 0 ? std::string("No PP") : MatchText(mv.percent);
+                            const std::string dmg = mv.category == 2 ? "" : CompanionBattle::DamageText(CompanionBattle::DamageOf(own.moves[slot], companionMetadata, own, foe));
+                            if (!dmg.empty() && mv.pp != 0) value += "  \xC2\xB7  " + dmg;
                             add(M_NOTHING, mv.name.c_str(), value, true);
                             MenuItem& it = menu.items.back();
                             it.kind = Menu::K_LINK;
                             it.preview = Menu::P_CBMOVE;
                             it.choice = (int)cv.moves.size() - 1;
                             it.tip = staticTip;
+                        }
+                    }
+                    // (The foe's moves on your Pokemon in battle: the damage each would do to it.)
+                    if (own.species && own.maxHp > 0)
+                    {
+                        bool any = false;
+                        for (int slot = 0; slot < 4; slot++)
+                        {
+                            if (!foe.moves[slot]) continue;
+                            if (!any) { section(UiLang::F("{0}'S MOVES", { CompanionBattle::Upper(species(foe.species)) }).c_str(), Glass::I_GAUGE); any = true; }
+                            const auto data = companionMetadata.MoveData(foe.moves[slot]);
+                            std::string value = data.ready && data.category == 2 ? std::string("Status") : "";
+                            if (value.empty())
+                            {
+                                const auto m = CompanionBattle::Evaluate(foe.moves[slot], companionMetadata, foe, own);
+                                value = MatchText(m.known ? m.percent : -1);
+                                const std::string dmg = CompanionBattle::DamageText(CompanionBattle::DamageOf(foe.moves[slot], companionMetadata, foe, own));
+                                if (!dmg.empty()) value += "  \xC2\xB7  " + dmg;
+                            }
+                            add(M_NOTHING, title(companionMetadata.Move(foe.moves[slot])).c_str(), value, true);
+                            menu.items.back().tip = staticTip;
                         }
                     }
                     // (Your party: the best of each one's moves against the foe, the worst of the foe's
@@ -7559,6 +7994,7 @@ int main(int argc, char** argv)
                 // it once chosen with Enter or a tap (and hidden again the same way). PokeDaisy's
                 // pages (credited on the launcher's About page).
                 settingsPage(Glass::I_CHEATS);
+                menu.companion.guide.clear(); // (each build its own answers, not added after the last build's)
                 menu.rowTall = 1.5f;
                 GuideText::Lang() = UiLang::lang;
                 // (The pages' capitals as the rest of the menus: "ILEX FOREST" as "Ilex Forest".)
@@ -7632,11 +8068,12 @@ int main(int argc, char** argv)
                         };
                         const Row* rows = hg ? hgRows : ptRows;
                         const int count = hg ? (int)(sizeof(hgRows)/sizeof(hgRows[0])) : (int)(sizeof(ptRows)/sizeof(ptRows[0]));
-                        section(guideText(GuideText::Tr("GYMS")).c_str(), Glass::I_TROPHY);
+                        bool gymsShown = false; // (a hack's leaders not found under these names: no GYMS)
                         for (int i = 0; i < count; i++)
                         {
                             const std::string team = guideGen4Team(rows[i].name);
                             if (team.empty()) continue;
+                            if (!gymsShown) { section(guideText(GuideText::Tr("GYMS")).c_str(), Glass::I_TROPHY); gymsShown = true; }
                             Menu::CompanionView::GuideAnswer a;
                             a.text = guideText(team);
                             a.shown = companionGymShown.count(i) > 0;
@@ -7695,7 +8132,15 @@ int main(int argc, char** argv)
                 // FLY's towns: those the game would offer now (pokedaisy_fly.h), in its own order.
                 settingsPage(Glass::I_GLOBE);
                 for(const auto& m:companionSnapshot.party)if(m.slot==flySlot)menu.headerNote=m.nickname;
-                section("FLY TO",Glass::I_GLOBE);
+                if(freeFlight.supported)
+                {
+                    section("FREE FLIGHT",Glass::I_GLOBE);
+                    add(M_FREEFLIGHT,"FREE FLIGHT","",true);
+                    menu.items.back().kind=Menu::K_LINK;
+                    menu.items.back().icon=Glass::I_GLOBE;
+                    menu.items.back().desc="Fly over the map yourself, through trees, water and mountains. The D-pad steers and B lands.";
+                }
+                if(!flyOpen.empty())section("FLY TO",Glass::I_GLOBE);
                 for(int i:flyOpen)
                 {
                     const std::string name=companionMetadata.PlaceName(PokeFly::NameMap(flyGame,i));
@@ -7739,7 +8184,7 @@ int main(int argc, char** argv)
                     it.desc = where;
                     it.tip = companionMetadata.regionMap.Ready() ? "A or tap: the full map." : "";
                 }
-                if (cfg.quickActions && pokeActions.Supported() && flyGame.Supported() && !opt.lockstep)
+                if (cfg.quickActions && ((pokeActions.Supported() && flyGame.Supported()) || freeFlight.supported) && !opt.lockstep)
                 {
                     const Companion::Mon* flyer = PokeFly::Flyer(snap);
                     add(M_FLY, "FLY", flyer ? flyer->nickname : std::string(), true);
@@ -7751,6 +8196,22 @@ int main(int argc, char** argv)
                 }
                 std::string method;
                 const auto found = companionMetadata.Encounters(snap.map);
+                // (DEXNAV: this place's wild Pokemon against your Pokedex: how many you have caught, each one marked.)
+                auto caughtHere = [&](int sp) { return snap.dexReady && sp >= 0 && sp < (int)snap.caught.size() && snap.caught[sp]; };
+                auto seenHere = [&](int sp) { return snap.dexReady && sp >= 0 && sp < (int)snap.seen.size() && snap.seen[sp]; };
+                if (!found.empty() && snap.dexReady)
+                {
+                    std::vector<int> kinds;
+                    for (const auto& enc : found) if (std::find(kinds.begin(), kinds.end(), enc.species) == kinds.end()) kinds.push_back(enc.species);
+                    int got = 0;
+                    for (int sp : kinds) got += caughtHere(sp) ? 1 : 0;
+                    add(M_NOTHING, "DexNav", got == (int)kinds.size() ? UiLang::F("All {0} caught here", { std::to_string(got) })
+                                                                       : UiLang::F("{0} of {1} caught here", { std::to_string(got), std::to_string(kinds.size()) }), true);
+                    MenuItem& it = menu.items.back();
+                    it.kind = Menu::K_PLAIN;
+                    it.icon = Glass::I_POKEBALL;
+                    it.desc = "The wild Pok\xC3\xA9" "mon of this place against your Pok\xC3\xA9" "dex: each one shows Caught, Seen or ???.";
+                }
                 for (const auto& enc : found)
                 {
                     if (enc.method != method)
@@ -7762,7 +8223,9 @@ int main(int argc, char** argv)
                     }
                     Menu::CompanionView::DexEntry e = dexEntry(enc.species);
                     cv.dex.push_back(e);
-                    const std::string lv = enc.low == 0 ? std::string("Lv varies") : "Lv " + std::to_string(enc.low) + (enc.high != enc.low ? "-" + std::to_string(enc.high) : "");
+                    std::string lv = enc.low == 0 ? UiLang::Tr("Lv varies") : "Lv " + std::to_string(enc.low) + (enc.high != enc.low ? "-" + std::to_string(enc.high) : "");
+                    if (caughtHere(enc.species)) lv += "  \xC2\xB7  " + UiLang::Tr("Caught");
+                    else if (seenHere(enc.species)) lv += "  \xC2\xB7  " + UiLang::Tr("Seen");
                     add(M_CDEX0 + enc.species, e.hidden ? "???" : e.name.c_str(), lv, true);
                     MenuItem& it = menu.items.back();
                     it.kind = Menu::K_LINK;
@@ -7779,7 +8242,8 @@ int main(int argc, char** argv)
         }
         else if (menuPage == PAGE_MATCHUPS)
         {
-            add(M_NOTHING, "MANUAL TYPE CHART - GEN 3-5", "", true);
+            // (A game whose own chart was read from its ROM, an HG-Engine hack's with the Fairy type: that one.)
+            add(M_NOTHING, CompanionTypes::romChart.empty() ? "MANUAL TYPE CHART - GEN 3-5" : "THIS GAME'S OWN TYPE CHART", "", true);
             add(M_NOTHING, "NO ABILITIES / ITEMS / MOVE EXCEPTIONS", "", true);
             add(M_TYPE1, "DEFENDER TYPE 1", CompanionTypes::Name(companionType1));
             add(M_TYPE2, "DEFENDER TYPE 2", CompanionTypes::Name(companionType2));
@@ -7868,6 +8332,10 @@ int main(int argc, char** argv)
                        "Wild Pokémon of both versions appear, so ones only found in the other version can be caught here.",
                        "Turn it off to play this version as it came.");
             }
+            if (hmAnywhere.Supported())
+                toggle(M_HMANYWHERE, "HMS WITHOUT TEACHING", Glass::I_POKEBALL, Menu::P_NONE, hmAnywhere.on,
+                       "Cut, Surf, Strength, Rock Smash and the other field moves work without a Pokémon that knows them. The first Pokémon in your party uses the move.",
+                       "You still need the badge the game asks for.");
             if (cheatWhere == -4)
             {
                 section(UiLang::F("RESULTS: {0}", { Cheats::Fit(cheatQuery, 24) }).c_str(), Glass::I_GLOBE);
@@ -7917,8 +8385,8 @@ int main(int argc, char** argv)
             // SEARCH: a keyboard (the Switch's own keyboard is not opened: it brought the console
             // down on some, with other homebrew running); a real keyboard types into it too.
             settingsPage(Glass::I_GLOBE);
-            keyboard(menuPage == PAGE_RSEARCH ? companionQuery : cheatQuery, false,
-                     menuPage == PAGE_RSEARCH ? "A Pok\xC3\xA9" "mon, move, item or place" : "Part of a code's name", false, "Search");
+            keyboard(menuPage == PAGE_RSEARCH ? *rsearchQuery : cheatQuery, false,
+                     menuPage == PAGE_RSEARCH ? (rsearchQuery == &companionDexQuery ? "A Pok\xC3\xA9" "mon's name or number" : "A Pok\xC3\xA9" "mon, move, item or place") : "Part of a code's name", false, "Search");
         }
         else if (menuPage == PAGE_CDETAIL && cheatDetail >= 0 && cheatDetail < (int)cheats.items.size())
         {
@@ -8214,7 +8682,7 @@ int main(int argc, char** argv)
             // (SEARCH: what is being looked for, in the header.)
             if (menuPage == PAGE_CSEARCH || menuPage == PAGE_RSEARCH)
             {
-                const std::string& q = menuPage == PAGE_RSEARCH ? companionQuery : cheatQuery;
+                const std::string& q = menuPage == PAGE_RSEARCH ? *rsearchQuery : cheatQuery;
                 menu.headerNote = "Find: " + (q.empty() ? std::string("everything") : q);
             }
         }
@@ -8291,7 +8759,7 @@ int main(int argc, char** argv)
         const int id = menuIds[hit];
         if (id < M_KEY0 || id > M_KEY_SYMBOLS) return false;
         const bool ra = menuPage == PAGE_RA && raTyping;
-        std::string& t = ra ? raTyped : menuPage == PAGE_RSEARCH ? companionQuery : cheatQuery;
+        std::string& t = ra ? raTyped : menuPage == PAGE_RSEARCH ? *rsearchQuery : cheatQuery;
         const size_t cap = ra ? 128 : 48;
         if (id == M_KEY_DONE)
         {
@@ -8299,7 +8767,7 @@ int main(int argc, char** argv)
             else
             {
                 SDL_StopTextInput();
-                if (menuPage == PAGE_RSEARCH) goPage(PAGE_REFERENCE, M_REFERENCE_QUERY);
+                if (menuPage == PAGE_RSEARCH) goPage(rsearchBack, rsearchBackItem);
                 else { cheatWhere = -4; goPage(PAGE_CHEATS, M_CSEARCH); }
             }
             return true;
@@ -8380,7 +8848,7 @@ int main(int argc, char** argv)
     };
     auto resetGame = [&]() {
         rewindHistory.Clear();
-        pk_nds_call_reset();flyCheckJob=flyJob=0;
+        pk_nds_call_reset();flyCheckJob=flyJob=0;freeFlight.on=false;
         nds->Reset(); nds->SetupDirectBoot("game.nds"); nds->Start();
         rc_reset(); Achievements::Reset(); SetClock(*nds, false);
     };
@@ -8402,7 +8870,7 @@ int main(int argc, char** argv)
             Savestate recover(beforeLoad.Buffer(),beforeLoad.Length(),false);
             const bool recovered=!recover.Error && nds->DoSavestate(&recover) && !recover.Error;
             if(!keep.empty())nds->SetNDSSave(keep.data(),(u32)keep.size());
-            rc_reset();pk_nds_call_reset();flyCheckJob=flyJob=0;
+            rc_reset();pk_nds_call_reset();flyCheckJob=flyJob=0;freeFlight.on=false;
             say(recovered?"INVALID STATE - PREVIOUS GAME RESTORED":"STATE LOAD FAILED - RECOVERY REQUIRED");
             return;
         }
@@ -8483,6 +8951,7 @@ int main(int argc, char** argv)
     PadState prevPad;
     MenuInput heldNav;          // navigation directions held last tick, for edge detection
     bool prevComboMenu = false;
+    bool softResetHeld = false; // (L, R and SELECT held: START is the games' soft reset, not the menu)
     bool ctrlStart = false, touchStart = false, prevCtrlStart = false; // see cfg.startMenu
     bool swallowMenuButtons = false; // keeps the buttons that closed the menu from reaching the game
     // FULLDEX NAV (fulldex_nav.h): the quick menu, opened with L3 or N; its encounter counter is kept
@@ -8500,7 +8969,439 @@ int main(int argc, char** argv)
     bool dsZoomCycle = false, dsZoomWalking = false, dsZoomLooking = false;
     float dsZoomSX = 0, dsZoomSY = 0;
     auto flySay = [&](const std::string& msg) { fprintf(stderr, "[fly] %s\n", msg.c_str()); say(msg); };
+    // FREE FLIGHT (DS; DS-FREE-FLIGHT-PLAN-20261120.md): over the field on foot, the game doing the moving, so its map
+    // loads, names, music and wild Pokemon change as you cross into the next place. While it is on, four of the game's
+    // functions answer "no" at once (Thumb movs r0,#0; bx lr over their first instructions): the step's collision
+    // check (walls, water, ledges, people), the step's events (warps, triggers), the wild battle check and trainers'
+    // eyes. B lands; they are put back as they were. Platinum (US, and Europe's English cart: the same code) from
+    // pret/pokeplatinum's build (tools/platinum/CPUE.txt): PlayerAvatar_CheckCollision, FieldSystem_CheckForTrainers-
+    // WantingBattle in the ARM9, Field_CheckWildEncounter and Field_ProcessStep in overlay 5 (the field's).
+    auto ffRead32 = [&](uint32_t a) { uint32_t v = 0; memcpy(&v, nds->MainRAM + (a & nds->MainRAMMask), 4); return v; };
+    // (Written through the ARM9's bus, so the JIT drops what it made of the old code.)
+    auto ffWrite32 = [&](uint32_t a, uint32_t v) { nds->ARM9Write16(a, (uint16_t)v); nds->ARM9Write16(a + 2, (uint16_t)(v >> 16)); };
+    const uint32_t ffPatch = 0x47702000u; // movs r0, #0; bx lr
+    // (The four functions' first words in the cart, checked before taking off. A save state taken mid-flight keeps
+    // the ARM9's two patched: they are put back when one is loaded, see below.)
+    // (Platinum's FieldSystem, its player and map matrix: pret/pokeplatinum's field_system.h (mapMatrix 0x2C,
+    // playerAvatar 0x3C), player_avatar.h (mapObject 0x30), map_object.c (x 0x64, z 0x6C), map_matrix.h (width,
+    // height, then MapMatrixData: its map header ids from 0x06 and land data ids from 0xA92, 30 x 30 at most).)
+    auto ffRead16 = [&](uint32_t a) { uint16_t v = 0; memcpy(&v, nds->MainRAM + (a & nds->MainRAMMask), 2); return v; };
+    auto ffRead8 = [&](uint32_t a) { return nds->MainRAM[a & nds->MainRAMMask]; };
+    auto ffMain = [](uint32_t a) { return a >= 0x02000000u && a < 0x02800000u; };
+    auto ffFieldSystem = [&]() { const uint32_t fs = freeFlight.fsPtr ? ffRead32(freeFlight.fsPtr) : 0u; return ffMain(fs) ? fs : 0u; };
+    auto ffMapObject = [&]() {
+        if (freeFlight.family >= 3)
+        {
+            const uint32_t gs = ffFieldSystem(), fm = gs ? ffRead32(gs + 0x20) : 0, pl = ffMain(fm) ? ffRead32(fm + (freeFlight.family == 4 ? 0x94 : 0x8C)) : 0;
+            const uint32_t core = ffMain(pl) ? ffRead32(pl + 4) : 0, mm = ffMain(core) ? ffRead32(core + 0x1C) : 0;
+            return ffMain(mm) ? mm : 0u;
+        }
+        const uint32_t fs = ffFieldSystem(), av = fs ? ffRead32(fs + freeFlight.offAvatar) : 0, mo = ffMain(av) ? ffRead32(av + freeFlight.offMapObj) : 0;
+        return ffMain(mo) ? mo : 0u;
+    };
+    auto ffPlayerTile = [&](int& x, int& z) {
+        const uint32_t mo = ffMapObject(); if (!mo) return false;
+        if (freeFlight.family >= 3) { x = (int16_t)ffRead16(mo + 0x3C); z = (int16_t)ffRead16(mo + 0x40); return true; }
+        x = (int)ffRead32(mo + 0x64); z = (int)ffRead32(mo + 0x6C);
+        return true;
+    };
+    // A tile inside the map: in the matrix, on a piece with land (not the void past the edges, "Mystery Zone").
+    auto ffInsideMap = [&](int x, int z) {
+        if (freeFlight.family >= 3)
+        {
+            const uint32_t gs = ffFieldSystem(), fm = gs ? ffRead32(gs + 0x20) : 0, gd = ffMain(fm) ? ffRead32(fm + 8) : 0, mx = ffMain(gd) ? ffRead32(gd + 0x1B0) : 0;
+            if (!ffMain(mx)) return true;
+            const int w = ffRead16(mx + 8), h = ffRead16(mx + 10);
+            if (x < 0 || z < 0 || x / 32 >= w || z / 32 >= h) return false;
+            return ffRead16(mx + 0x14 + 2 * (x / 32 + z / 32 * w)) != 0xFFFF;
+        }
+        const uint32_t fs = ffFieldSystem(); if (!fs) return true;
+        const uint32_t mm = ffRead32(fs + freeFlight.offMatrix); if (!ffMain(mm)) return true;
+        const int w = ffRead8(mm), h = ffRead8(mm + 1);
+        if (x < 0 || z < 0 || w <= 0 || h <= 0) return false;
+        const int cx = x / 32, cz = z / 32;
+        if (cx >= w || cz >= h) return false;
+        const int i = cx + cz * w;
+        return ffRead16(mm + 6 + 2 * i) != 0 && ffRead16(mm + freeFlight.offLand + 2 * i) != 0xFFFF;
+    };
+    // Free Flight's families. Each function by its code in the US cart (pret's names: Platinum's PlayerAvatar_CheckCollision,
+    // FieldSystem_CheckForTrainersWantingBattle, Field_CheckWildEncounter, Field_ProcessStep, TerrainCollisionManager_
+    // CheckCollision / _GetTileBehavior, TileBehavior_IsSurfable; HeartGold's TryGetSeenByNpcTrainers, FieldSystem_
+    // CheckWildEncounter / _ProcessStep, sub_020548C0, GetMetatileBehavior, MetatileBehavior_IsSurfableWater; last, each one's
+    // Field_CheckMapTransition, also patched): its first 32
+    // bytes (16 for the last, a pool word after), BLs not compared, found once in main RAM. So every language, revision and
+    // hack with the same code is covered; the first four are the ones patched while flying. The structs (pret's decomps):
+    // FieldSystem's player avatar, map object manager, map matrix and running field map; the avatar's map object; the
+    // matrix's land ids (its map headers from 6).
+    struct FfFamily { const char* sig[8]; int offAvatar, offMapObj, offObjMan, offMatrix, offLand, offRunning; };
+    static const FfFamily kFfFamilies[3] = {
+        { { "f8b5051c0e1c171c002400f04df80a21009008420ad001200443281c311c3a1c",
+            "f8b596b0051cef6b0c1cae6b10a90091311c3a1c002300f085f8002802d116b0",
+            "10b582b0041c01a900aa00f0e9fbe0687ef69af998f6ecfc012813d10199009a",
+            "f8b50321051c9ff613fa012806d1281c78f008f9002801d00120f8bd281c0921",
+            "18b581b0c46d00ab6468a04700280ad000a80088c0130006010e012001400906",
+            "18b581b0c46d00ab6468a047002807d000a8008801b00006000e0006000e18bd",
+            "0349095c0120014200d100207047c046",
+            "78b58bb00d1c03216a56091f061c8a4202d10bb0002078bd04219ff6c9fb0128" }, 0x3C, 0x30, 0x38, 0x2C, 0xA92, 0x68 },
+        { { "f8b5051c0e1c171c002400f045f80a21009008420ad001200443281c311c3a1c",
+            "f8b596b0051caf6b0c1c6e6b10a90091311c3a1c002300f085f8002802d116b0",
+            "10b582b0041c01a900aa00f0cbfbe0686df6a2fc86f66cfc012813d10199009a",
+            "f8b5051c69f06cfb002801d00120f8bda86b7cf6dffa021ca96b281c0ef0dcfa",
+            "18b581b0846d00ab6468a04700280ad000a80088c0130006010e012001400906",
+            "18b581b0846d00ab6468a047002807d000a8008801b00006000e0006000e18bd",
+            "0349095c0120014200d100207047c046",
+            "70b58ab00d1c03216a56091f061c8a4202d10ab0002070bd69f06afe002802d0" }, 0x38, 0x2C, 0x34, 0x28, 0xA92, 0x64 },
+        { { "f8b5051c0e1c171c002400f033f80a21009008420ad001200443281c311c3a1c",
+            "f8b596b0051c2f6c0c1cee6b10a90091311c3a1c002300f085f8002802d116b0",
+            "10b582b0041c7e3001881d48814206d2201c7e300088411c201c7e300180201c",
+            "f8b50621051c81f69bfc002806d0281c6df02afd002801d00120f8bd286c75f6",
+            "18b581b0046e00ab6468a04700280ad000a80088c0130006010e012001400906",
+            "18b581b0046e00ab6468a047002807d000a8008801b00006000e0006000e18bd",
+            "0349095c0120014200d100207047c046",
+            "70b58ab00d1c05216a56891f061c8a4202d10ab0002070bd04a903aa00f080fc" }, 0x40, 0x30, 0x3C, 0x30, 0x964, 0x6C },
+    };
+    // A function's address by its code (one match in main RAM), or 0.
+    auto ffFindCode = [&](const char* hex) -> uint32_t {
+        uint8_t b[32], m[32];
+        const int n = (int)strlen(hex) / 2;
+        for (int i = 0; i < n; i++) { unsigned v = 0; sscanf(hex + 2 * i, "%2x", &v); b[i] = (uint8_t)v; m[i] = 0xFF; }
+        for (int i = 0; i + 3 < n;)
+        {
+            const int h1 = b[i] | b[i + 1] << 8, h2 = b[i + 2] | b[i + 3] << 8;
+            if ((h1 & 0xF800) == 0xF000 && (h2 & 0xE800) == 0xE800) { m[i] = m[i + 1] = m[i + 2] = m[i + 3] = 0; i += 4; }
+            else i += 2;
+        }
+        const uint8_t* ram = nds->MainRAM;
+        const size_t size = std::min<size_t>((size_t)nds->MainRAMMask + 1, 0x400000);
+        uint32_t found = 0;
+        int hits = 0;
+        for (size_t o = 0; o + n <= size; o += 2)
+        {
+            if (ram[o] != b[0] || ram[o + 1] != b[1]) continue;
+            int k = 2;
+            while (k < n && (ram[o + k] & m[k]) == (b[k] & m[k])) k++;
+            if (k == n) { found = 0x02000000u + (uint32_t)o; if (++hits > 1) return 0; }
+        }
+        return found;
+    };
+    // The functions, the FieldSystem's static pointer (the cart's known one, else a word in the static data that points at
+    // a FieldSystem: its avatar's map object's manager is the FieldSystem's) and the field for the landing's job (the
+    // cart's own, else one of raw calls with that pointer and the field map's main as it runs now). False: not here.
+    // Black / White (no decomp; the names are the community's symbol map, data/funcs): FIELD_PLAYER_GRID_GetStepHitFlags
+    // (the player's step: what it would hit) and FIELD_EVENT_CHECK_RunGrid (the field's events: trainers' eyes, warps, step
+    // events, wild Pokemon, the X menu) patched; MAP_ATTR_GetAt (a place's attribute) for the landing. The structs (read
+    // from their getters' code): GameSystem 0x20 the field map; the field map 0x08 GameData, 0x48 the G3D mapper, 0x8C the
+    // player (Black 2 / White 2: 0x50 the mapper, 0x94 the player; the three functions the same code); the player 0x04 its core, the core 0x1C the move model; the model 0x00 status (0x04 vanish), 0x18 facing,
+    // 0x3C / 0x40 the grid x / z (s16), 0x44 its position (fx32); GameData 0x1B0 the map matrix: width 0x08, height 0x0A
+    // (blocks of 32 tiles), zones from 0x14 (0xFFFF none).
+    static const char* kFfGen5[3] = {
+        "f8b586b00d1c281c161c1f1cc8f7e4fa041c281cc8f7ecfa0190281cc8f7f4fa",
+        "f8b582b0051c0e1c88f636f8041cfef731fe071c20f036fc281c311c01aa00ab",
+        "08b584b000aae2f707fd012802d1029804b008bd0020c04304b008bd",
+    };
+    auto ffResolveGen5 = [&]() {
+        const PkNdsFieldGame* known = pk_nds_field_game(gameCode.c_str(), companionRevision);
+        if (!known || known->gen != 5) return false;
+        if (freeFlight.resolved)
+        {
+            bool same = true;
+            for (int i = 0; i < 1; i++) if (ffRead32(freeFlight.addr[i]) != freeFlight.orig[i] && ffRead32(freeFlight.addr[i]) != freeFlight.patchWord[i]) same = false;
+            if (same) return true;
+        }
+        freeFlight.resolved = false;
+        uint32_t at[3];
+        for (int i = 0; i < 3; i++)
+        {
+            at[i] = ffFindCode(kFfGen5[i]);
+            if (!at[i]) { fprintf(stderr, "[freeflight] function %d not found (or found twice)\n", i); return false; }
+        }
+        freeFlight.npatch = 1; // (the events: held by swapping the event check, pk_nds_call_gen5_hold_events)
+        for (int i = 0; i < 2; i++) { freeFlight.addr[i] = at[i]; freeFlight.orig[i] = ffRead32(at[i]); freeFlight.orig2[i] = ffRead32(at[i] + 4); }
+        // (GetStepHitFlags(player, mmdl, dir, &attr): no hit, and the place ahead plain ground (its attribute 0), for the
+        // caller reads it: movs r0, #0; str r0, [r3]; bx lr.)
+        freeFlight.patchWord[0] = 0x60182000u; freeFlight.patchWord2[0] = 0x46C04770u;
+        freeFlight.g5GetAt = at[2] | 1;
+        freeFlight.fsPtr = known->fieldSystemPtr; freeFlight.game = known; freeFlight.ownGame = false;
+        fprintf(stderr, "[freeflight] %s: functions %08X %08X %08X, GameSystem at %08X\n", gameCode.c_str(), at[0], at[1], at[2], known->fieldSystemPtr);
+        freeFlight.resolved = true;
+        return true;
+    };
+    auto ffResolve = [&]() {
+        if (freeFlight.family >= 3) return ffResolveGen5();
+        if (freeFlight.family < 0) return false;
+        const FfFamily& fam = kFfFamilies[freeFlight.family];
+        if (freeFlight.resolved)
+        {
+            bool same = true;
+            for (int i = 0; i < freeFlight.npatch; i++) if (ffRead32(freeFlight.addr[i]) != freeFlight.orig[i] && ffRead32(freeFlight.addr[i]) != freeFlight.patchWord[i]) same = false;
+            if (same) return true;
+        }
+        freeFlight.resolved = false;
+        uint32_t at[8];
+        for (int i = 0; i < 8; i++)
+        {
+            at[i] = ffFindCode(fam.sig[i]);
+            if (!at[i]) { fprintf(stderr, "[freeflight] function %d not found (or found twice)\n", i); return false; }
+        }
+        // (The fifth: Field_CheckMapTransition, a door or a cave walked into as the D-pad pushes against it.)
+        freeFlight.npatch = 5;
+        for (int i = 0; i < 5; i++) { freeFlight.addr[i] = at[i < 4 ? i : 7]; freeFlight.orig[i] = ffRead32(freeFlight.addr[i]); freeFlight.orig2[i] = ffRead32(freeFlight.addr[i] + 4); }
+        freeFlight.terrColl = at[4] | 1; freeFlight.tileBeh = at[5] | 1; freeFlight.surfable = at[6] | 1;
+        freeFlight.offAvatar = fam.offAvatar; freeFlight.offMapObj = fam.offMapObj; freeFlight.offMatrix = fam.offMatrix; freeFlight.offLand = fam.offLand;
+        auto isFieldSystem = [&](uint32_t fs) {
+            if (!ffMain(fs)) return false;
+            const uint32_t av = ffRead32(fs + fam.offAvatar), man = ffRead32(fs + fam.offObjMan);
+            if (!ffMain(av) || !ffMain(man)) return false;
+            const uint32_t mo = ffRead32(av + fam.offMapObj);
+            return ffMain(mo) && ffRead32(mo + 0xB4) == man && ffRead32(fs + fam.offRunning) != 0;
+        };
+        const PkNdsFieldGame* known = pk_nds_field_game(gameCode.c_str(), companionRevision);
+        uint32_t ptr = known && isFieldSystem(ffRead32(known->fieldSystemPtr)) ? known->fieldSystemPtr : 0;
+        for (uint32_t p = 0x02100000; !ptr && p < 0x021E0000; p += 4)
+            if (isFieldSystem(ffRead32(p))) ptr = p;
+        if (!ptr) { fprintf(stderr, "[freeflight] no FieldSystem found\n"); return false; }
+        freeFlight.fsPtr = ptr;
+        if (known && known->fieldSystemPtr == ptr) { freeFlight.game = known; freeFlight.ownGame = false; }
+        else
+        {
+            const uint32_t fs = ffRead32(ptr), pm = ffRead32(fs), parent = ffMain(pm) ? ffRead32(pm) : 0, main = ffMain(parent) ? ffRead32(parent + 4) : 0;
+            if (!main || main == PK_NDS_HOOK_ADDR) { fprintf(stderr, "[freeflight] field map's main not readable now\n"); return false; }
+            freeFlight.own = PkNdsFieldGame{};
+            freeFlight.own.name = "Free Flight";
+            freeFlight.own.fieldSystemPtr = ptr;
+            freeFlight.own.offProcessManager = 0x00;
+            freeFlight.own.offTask = 0x10;
+            freeFlight.own.offPlayerAvatar = fam.offAvatar;
+            freeFlight.own.offRunningFieldMap = fam.offRunning;
+            freeFlight.own.fieldMapMain = main;
+            freeFlight.own.callSet = 11;
+            freeFlight.game = &freeFlight.own; freeFlight.ownGame = true;
+        }
+        fprintf(stderr, "[freeflight] %s: functions %08X %08X %08X %08X, FieldSystem at %08X%s\n", gameCode.c_str(), at[0], at[1], at[2], at[3], ptr, freeFlight.ownGame ? " (own field for the landing)" : "");
+        freeFlight.resolved = true;
+        return true;
+    };
+    // HeartGold / SoulSilver's following Pokemon (FieldSystem.followMon.mapObject, 0xE4): hidden while flying, so it isn't
+    // dragged along the ground under the one flown on.
+    auto ffFollower = [&]() -> uint32_t {
+        if (freeFlight.family != 2) return 0;
+        const uint32_t fs = ffFieldSystem(), fo = fs ? ffRead32(fs + 0xE4) : 0;
+        return ffMain(fo) ? fo : 0u;
+    };
+    // EXPLORED (see FreeFlightDs): a map id's bit, set and read; written to <save>.explored a while after it changes.
+    auto ffExplored = [&](int id) { return id >= 0 && id < 8191 && ((freeFlight.explored[(size_t)id >> 3] >> (id & 7)) & 1); };
+    auto ffExplore = [&](int id) {
+        if (id < 0 || id >= 8191 || ffExplored(id)) return;
+        freeFlight.explored[(size_t)id >> 3] |= (uint8_t)(1 << (id & 7));
+        freeFlight.exploredDirty = true;
+    };
+    auto ffExploredSave = [&]() {
+        if (!freeFlight.exploredDirty || opt.noSave) return;
+        if (FILE* ef = fopen((opt.save + ".explored").c_str(), "wb")) { fwrite(freeFlight.explored.data(), 1, 1024, ef); fclose(ef); }
+        freeFlight.exploredDirty = false;
+    };
+    // The map id of a block of the overworld's matrix (32 x 32 tiles): -1 the void (none, or past the edges), -2 not the
+    // overworld (a building or cave's own matrix: no clouds of this kind).
+    auto ffBlockId = [&](int bx, int bz) -> int {
+        if (freeFlight.family >= 3)
+        {
+            const uint32_t gs = ffFieldSystem(), fm = gs ? ffRead32(gs + 0x20) : 0, gd = ffMain(fm) ? ffRead32(fm + 8) : 0, mx = ffMain(gd) ? ffRead32(gd + 0x1B0) : 0;
+            if (!ffMain(mx)) return -2;
+            const int w = ffRead16(mx + 8), h = ffRead16(mx + 10);
+            if (w <= 0 || h <= 0 || w * h > 2000) return -2;
+            if (bx < 0 || bz < 0 || bx >= w || bz >= h) return -1;
+            const int zone = ffRead16(mx + 0x14 + 2 * (bx + bz * w));
+            return zone == 0xFFFF ? -1 : zone;
+        }
+        const uint32_t fs = ffFieldSystem(), mm = fs ? ffRead32(fs + freeFlight.offMatrix) : 0;
+        if (!ffMain(mm) || ffRead8(mm + 2) != 0) return -2;
+        const int w = ffRead8(mm), h = ffRead8(mm + 1);
+        if (bx < 0 || bz < 0 || bx >= w || bz >= h) return -1;
+        const int i = bx + bz * w, header = ffRead16(mm + 6 + 2 * i);
+        return header == 0 || ffRead16(mm + freeFlight.offLand + 2 * i) == 0xFFFF ? -1 : header;
+    };
+    // Gen 4: the FieldSystem's pointer before any flight (the cart's known one, else found by its struct), for noting
+    // the maps walked on. Tried again now and then while there is none.
+    auto ffIsFieldSystem = [&](uint32_t fs) {
+        if (!ffMain(fs)) return false;
+        const uint32_t av = ffRead32(fs + freeFlight.offAvatar), man = ffRead32(fs + freeFlight.offObjMan);
+        if (!ffMain(av) || !ffMain(man)) return false;
+        const uint32_t mo = ffRead32(av + freeFlight.offMapObj);
+        return ffMain(mo) && ffRead32(mo + 0xB4) == man && ffRead32(fs + freeFlight.offRunning) != 0;
+    };
+    auto ffTrackField = [&]() {
+        if (freeFlight.family >= 3) return freeFlight.fsPtr != 0;
+        if (freeFlight.family < 0) return false;
+        if (freeFlight.fsPtr && ffIsFieldSystem(ffRead32(freeFlight.fsPtr))) return true;
+        static uint32_t lastScan = 0;
+        if (freeFlight.fsPtr == 0 && frame - lastScan < 600 && lastScan) return false;
+        lastScan = frame ? frame : 1;
+        const PkNdsFieldGame* known = pk_nds_field_game(gameCode.c_str(), companionRevision);
+        if (known && ffIsFieldSystem(ffRead32(known->fieldSystemPtr))) { freeFlight.fsPtr = known->fieldSystemPtr; return true; }
+        if (freeFlight.fsPtr) return false; // (it was right once: the field is just not up now)
+        for (uint32_t pp = 0x02100000; pp < 0x021E0000; pp += 4)
+            if (ffIsFieldSystem(ffRead32(pp))) { freeFlight.fsPtr = pp; return true; }
+        return false;
+    };
+    // A save from before the record: the towns FLY can take you to, and the blocks round each, count as seen.
+    auto ffExploredSeed = [&]() {
+        if (freeFlight.explored[1023] & 0x80) return;
+        freeFlight.explored[1023] |= 0x80;
+        freeFlight.exploredDirty = true;
+        for (int i : flyOpen)
+        {
+            if (!flyGame.spots || i < 0 || i >= flyGame.count) continue;
+            const int bx = flyGame.spots[i].x / 32, bz = flyGame.spots[i].z / 32;
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) ffExplore(ffBlockId(bx + dx, bz + dz));
+        }
+    };
+    auto stopFreeFlight = [&](bool restore) {
+        if (!freeFlight.on) return;
+        if (restore)
+            for (int i = 0; i < freeFlight.npatch; i++)
+                if (ffRead32(freeFlight.addr[i]) == freeFlight.patchWord[i])
+                {
+                    ffWrite32(freeFlight.addr[i], freeFlight.saved[i]);
+                    if (freeFlight.patchWord2[i]) ffWrite32(freeFlight.addr[i] + 4, freeFlight.saved2[i]);
+                }
+        freeFlight.on = false;
+        freeFlight.landing = 0;
+        freeFlight.lift = 0;
+        if (freeFlight.family >= 3) pk_nds_call_gen5_hold_events(nds.get(), freeFlight.game, false);
+        if (restore)
+        {
+            const uint32_t mo = ffMapObject();
+            if (ffMain(mo) && freeFlight.family >= 3)
+            {
+                if (freeFlight.mountSize > 0) { uint32_t st = ffRead32(mo) & ~4u; memcpy(nds->MainRAM + (mo & nds->MainRAMMask), &st, 4); }
+            }
+            else if (ffMain(mo))
+            {
+                const int32_t y = 0; memcpy(nds->MainRAM + ((mo + 0x8C) & nds->MainRAMMask), &y, 4);
+                if (freeFlight.mountSize > 0) { uint32_t st = ffRead32(mo) & ~(1u << 9); memcpy(nds->MainRAM + (mo & nds->MainRAMMask), &st, 4); }
+                if (const uint32_t fo = ffFollower(); fo && !freeFlight.followerWasHidden) { uint32_t st = ffRead32(fo) & ~(1u << 9); memcpy(nds->MainRAM + (fo & nds->MainRAMMask), &st, 4); }
+            }
+        }
+        ffExploredSave();
+        fprintf(stderr, "[freeflight] frame %u: landed\n", (unsigned)frame);
+    };
+    auto startFreeFlight = [&]() {
+        if (!freeFlight.supported) { fprintf(stderr, "[freeflight] not in this game (%s rev %d)\n", gameCode.c_str(), companionRevision); say("FREE FLIGHT: NOT IN THIS GAME YET"); return false; }
+        if (freeFlight.on) return true;
+        if (!ffResolve()) { say("FREE FLIGHT: NOT HERE"); return false; }
+        // Outdoors only: the overworld's own map matrix (id 0; a building, a cave, a gate has one of its own). (Gen 5: FLY's
+        // own check, made before its page opens.)
+        if (freeFlight.family < 3)
+        {
+            const uint32_t fs = ffFieldSystem(), mm = fs ? ffRead32(fs + freeFlight.offMatrix) : 0;
+            if (!ffMain(mm) || ffRead8(mm + 2) != 0) { fprintf(stderr, "[freeflight] not outdoors (matrix %d)\n", ffMain(mm) ? ffRead8(mm + 2) : -1); say("FREE FLIGHT: NOT HERE"); return false; }
+        }
+        // (Each a function's first instruction, a push: the field's overlay is the one loaded.)
+        for (int i = 0; i < freeFlight.npatch; i++)
+        {
+            const uint32_t v = ffRead32(freeFlight.addr[i]);
+            if (v != freeFlight.orig[i]) { fprintf(stderr, "[freeflight] %08X holds %08X, not a function's start\n", freeFlight.addr[i], v); say("FREE FLIGHT: NOT HERE"); return false; }
+            freeFlight.saved[i] = v;
+            freeFlight.saved2[i] = ffRead32(freeFlight.addr[i] + 4);
+        }
+        {
+            // (Tests: SSR_FF_SKIP=<mask> leaves those functions alone.)
+            static const unsigned skip = getenv("SSR_FF_SKIP") ? (unsigned)strtoul(getenv("SSR_FF_SKIP"), nullptr, 0) : 0u;
+            for (int i = 0; i < freeFlight.npatch; i++)
+                if (!(skip >> i & 1))
+                {
+                    if (freeFlight.patchWord2[i]) ffWrite32(freeFlight.addr[i] + 4, freeFlight.patchWord2[i]);
+                    ffWrite32(freeFlight.addr[i], freeFlight.patchWord[i]);
+                }
+        }
+        if (const uint32_t fo = ffFollower()) freeFlight.followerWasHidden = (ffRead32(fo) >> 9) & 1;
+        if (freeFlight.family >= 3 && !pk_nds_call_gen5_hold_events(nds.get(), freeFlight.game, true))
+        {
+            for (int i = 0; i < freeFlight.npatch; i++) { ffWrite32(freeFlight.addr[i], freeFlight.saved[i]); if (freeFlight.patchWord2[i]) ffWrite32(freeFlight.addr[i] + 4, freeFlight.saved2[i]); }
+            fprintf(stderr, "[freeflight] the event check isn't the field's now\n"); say("FREE FLIGHT: NOT HERE"); return false;
+        }
+        freeFlight.on = true;
+        freeFlight.landing = 0;
+        freeFlight.since = frame;
+        // The Pokemon to fly on: its sprite from a HeartGold or SoulSilver beside this game (the ROMs folder).
+        {
+            readCompanion(true);
+            const Companion::Mon* flyer = PokeFly::Flyer(companionSnapshot);
+            // (Only a Pokemon that flies: the one that knows Fly, as Fly asks; else Staraptor, the bird Platinum's own Fly
+            // shows. Species numbers are the National Pokedex's in the Gen 4 games.)
+            const int nat = flyer && flyer->species > 0 && flyer->species <= 493 ? flyer->species : 398;
+            if (freeFlight.hgssState == 0)
+            {
+                freeFlight.hgssState = 2;
+                std::error_code ec;
+                const std::filesystem::path dir = std::filesystem::path(opt.rom).parent_path();
+                // (A HeartGold or SoulSilver by its name first: a hack on their code, Heartfelt Gold say, may hold other
+                // Pokemon's pictures at the same places.)
+                std::vector<std::filesystem::path> roms;
+                for (const auto& e : std::filesystem::directory_iterator(dir, ec))
+                {
+                    std::string ext = e.path().extension().string();
+                    for (char& ch : ext) ch = (char)tolower((unsigned char)ch);
+                    if (ext == ".nds") roms.push_back(e.path());
+                }
+                auto plain = [](const std::filesystem::path& f) {
+                    std::string n = f.filename().string();
+                    for (char& ch : n) ch = (char)tolower((unsigned char)ch);
+                    for (char& ch : n) if (ch == ' ' || ch == '_' || ch == '-') ch = ' ';
+                    return (n.find("heartgold") != std::string::npos || n.find("heart gold") != std::string::npos ||
+                            n.find("soulsilver") != std::string::npos || n.find("soul silver") != std::string::npos) ? 0 : 1;
+                };
+                std::stable_sort(roms.begin(), roms.end(), [&](const auto& a, const auto& b) { return plain(a) < plain(b); });
+                for (const auto& r : roms)
+                    if (freeFlight.hgss.Open(r.string())) { freeFlight.hgssState = 1; fprintf(stderr, "[freeflight] sprites from %s\n", r.string().c_str()); break; }
+            }
+            if (nat != freeFlight.mountNational)
+            {
+                freeFlight.mountNational = nat;
+                freeFlight.mountSize = 0;
+                if (freeFlight.hgssState == 1 && nat > 0 && !freeFlight.hgss.MonArgb(nat, false, freeFlight.mountSize, freeFlight.mount)) freeFlight.mountSize = 0;
+            }
+            fprintf(stderr, "[freeflight] flying on #%d: %s\n", nat, freeFlight.mountSize ? "its sprite" : "no sprite, the player instead");
+        }
+        ffExploredSeed();
+        // The player on its back: the cart's own surfing pose.
+        freeFlight.riderOk = false;
+        if (freeFlight.mountSize > 0)
+        {
+            int female = 0;
+            if (freeFlight.family < 3)
+            {
+                const uint32_t fs = ffFieldSystem(), av = fs ? ffRead32(fs + freeFlight.offAvatar) : 0;
+                female = ffMain(av) ? (int)(ffRead32(av + (freeFlight.family == 0 ? 0x20 : 0x1C)) & 1) : 0;
+            }
+            else if (FILE* sf = fopen(opt.save.c_str(), "rb"))
+            {
+                // (Black / White and Black 2 / White 2: the trainer's gender in the save, its trainer block at 0x19400.)
+                if (fseek(sf, 0x19421, SEEK_SET) == 0) { const int c = fgetc(sf); female = c == 1; }
+                fclose(sf);
+            }
+            if (female != freeFlight.riderFemale)
+            {
+                HgssFollow::Source cart;
+                freeFlight.riderFemale = cart.OpenFiles(opt.rom) && cart.RiderArgb(female != 0, freeFlight.rider, freeFlight.family >= 3 ? freeFlight.family : -1) ? female : -2;
+            }
+            freeFlight.riderOk = freeFlight.riderFemale >= 0;
+            fprintf(stderr, "[freeflight] rider: %s\n", freeFlight.riderOk ? (female ? "heroine" : "hero") : "not found");
+        }
+        freeFlight.bWas = true; // (the B that chose it does not land at once)
+        fprintf(stderr, "[freeflight] frame %u: taking off\n", (unsigned)frame);
+        say("FREE FLIGHT: D-PAD TO STEER, B TO LAND");
+        return true;
+    };
     auto startFly = [&]() {
+        // (Diamond / Pearl: the game's FLY isn't mapped, so the page holds Free Flight alone.)
+        if(!flyGame.Supported())
+        {
+            if(freeFlight.supported){flyOpen.clear();menu.open=true;goPage(PAGE_FLY,M_FREEFLIGHT);}
+            else flySay(PokeFly::Message(PokeFly::Result::NOT_NOW));
+            return false;
+        }
         readCompanion(true);
         const Companion::Mon* flyer=PokeFly::Flyer(companionSnapshot);
         // (Test runs: SSR_TEST_FLY=<frame>,<n>,1 lets the party's first Pokemon fly without the move.)
@@ -8536,6 +9437,7 @@ int main(int argc, char** argv)
     double perfAcc[6] = {};
     double perfWorst = 0;
     int perfN = 0;
+    uint64_t perfWait3D = SsrStats().Wait3DNs.load(), perfWaitWide = SsrStats().WaitWideNs.load();
     auto perfNow = []() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     double perfT = perfNow(), perfFrameStart = perfT;
     // Of "scene" in the timing lines (SSR_EMU_PROF): the screens' sections and focus, choosing
@@ -8574,6 +9476,10 @@ int main(int argc, char** argv)
     {
         bool valid = false;
         bool merged = false, overlayUsed = false, wantShot = false, liveUsed = false;
+        bool cloudUsed = false; // (Free Flight's clouds: cloud, cloudW x cloudH, stretched over cloudDst)
+        int cloudW = 0, cloudH = 0;
+        SDL_FRect cloudDst {};
+        std::vector<uint32_t> cloud;
         uint32_t frameNo = 0; // (for the name of a screenshot)
         int outW = 0, outH = 0;
         SDL_Rect rects[2] {};
@@ -8693,7 +9599,26 @@ int main(int argc, char** argv)
     FfMusic ffMusic;
     std::vector<int16_t> musicBuf(4096 * 2);
     int emuMusicGot = 0, ffMusicWait = 0, ffMusicFind = 0;
+    // (The copy is playing: its sound is the one heard, even in a picture it ran no frame for.)
+    bool emuMusicOn = false;
+    // The copy's frames are run by the clock, not one a picture (ffMusicDue: how many are owed, from
+    // the time since the last picture, ffMusicAt). Where the pictures are a whole number of
+    // refreshes apart, one a picture played the song at a half or a third of its speed.
+    double ffMusicDue = 0, ffMusicAt = 0;
     unsigned ffMusicEvent = 0;
+    // The copy's own time each picture (its frame, and the song's volume handed to it): part of
+    // what a picture of fast forward costs, which the number of frames a picture is chosen by.
+    double ffMusicMs = 0;
+    // A PC runs the frames and shows the picture on one thread, one after the other: there the
+    // rest of a picture's work (the input, the music's copy above, choosing the picture and
+    // putting it together, handing it over) is measured, ffPictureMs, and the frames a picture
+    // holds leave room for it. It had been taken as about 3 ms: on a slower processor (a Steam
+    // Deck) it is more, and the pictures of fast forward missed their refresh by turns.
+    double ffPictureMs = 0, emuFramesMs = 0, emuBeginMs = 0, pictureWorkFrom = 0;
+    bool ffPictureTimed = false; // (this picture's frames were fast forward's, run on this thread)
+    // Fast forward held, at normal speed for a direction's first quarter second (ffTapSlow): the
+    // copy plays on through it, instead of the song cut off and started again at every press.
+    bool emuTapSlow = false;
     bool ffMusicWanted = false; // (set before each run: fast forward's sound is on)
     double emuMs = 0, perfEmu = 0;
     uint64_t perfDsFrames = 0; // DS frames emulated since the last timing line (several a frame when fast forwarding)
@@ -8707,7 +9632,7 @@ int main(int argc, char** argv)
     auto runFrames = [&]() {
         const double t0 = perfNow();
         int filled = 0;
-        if (ffMusicWanted && emuSpeed > 1 && gameMusic.musicOn && !gameMusic.streamChannels)
+        if (ffMusicWanted && (emuSpeed > 1 || emuTapSlow) && gameMusic.musicOn && !gameMusic.streamChannels)
         {
             // (Another song, or the song stopped: the copy ends, and a new one starts a few frames
             // on, once the sound processor has taken the command.)
@@ -8731,11 +9656,16 @@ int main(int argc, char** argv)
             ffMusicWait = 0;
             ffMusicEvent = gameMusic.musicEvent;
         }
+        const double b1 = perfNow();
         for (int i = 0; i < emuSpeed; i++)
         {
             // (The widescreen world drawn during a frame is shown after the next one.)
             rc_frame_hidden = !ffFull && emuSpeed > 1 && i < emuSpeed - 1;
             rc_wide_render_skip = !ffFull && emuSpeed > 1 && i < emuSpeed - 2;
+            // (The shown frame hands on the world drawn in the frame before it and draws none for
+            // the frame after, a hidden one: rc_wide_draw_skip. Drawn, it was never shown, a whole
+            // picture of the world at the 3D RESOLUTION each picture of fast forward.)
+            rc_wide_draw_skip = !ffFull && emuSpeed > 1 && i == emuSpeed - 1;
             // (The DS-resolution 3D picture on the graphics chip, drawn at the end of this frame
             // for the next: only the one the shown frame takes, see WideGpuDSLazy.)
             melonDS::WideGpuDSLazy = rc_3d_render_skip = !ffFull && emuSpeed > 1 && i != emuSpeed - 2;
@@ -8743,17 +9673,13 @@ int main(int argc, char** argv)
             if (funcWatchOn) funcWatch.NextFrame();
             const double f0 = perfNow();
             nds->RunFrame();
-            if (emuSpeed > 1)
-            {
-                double& part = i == emuSpeed - 1 ? ffShownMs : ffHiddenMs;
-                const double ms = perfNow() - f0;
-                part = part > 0 ? part * 0.9 + 0.1 * ms : ms;
-            }
             if (testMusicOffAt && rc_frame == testMusicOffAt) gameMusic.Music = 0;
             gameMusic.Apply(); // (MUSIC / SOUND EFFECTS: a change heard at once)
             pokeActions.Frame();
+            if (freeFlight.ownGame) pk_nds_call_frame(nds.get(), freeFlight.game); // (Diamond / Pearl: Free Flight's landing job)
             Achievements::DoFrame(); // (on this thread: it reads the game's memory)
             exclusives.DoFrame();
+            hmAnywhere.DoFrame(*nds);
             const int avail = nds->SPU.GetOutputSize();
             if (avail > 0)
             {
@@ -8761,10 +9687,19 @@ int main(int argc, char** argv)
                     audioBuf.resize((size_t)(filled + avail) * 2);
                 filled += nds->SPU.ReadOutput(audioBuf.data() + filled * 2, avail);
             }
+            // (With what runs after the frame for each one, above: all of it is paid again for
+            // each frame a picture holds.)
+            if (emuSpeed > 1)
+            {
+                double& part = i == emuSpeed - 1 ? ffShownMs : i == emuSpeed - 2 ? ffDrawnMs : ffHiddenMs;
+                const double ms = perfNow() - f0;
+                part = part > 0 ? part * 0.9 + 0.1 * ms : ms;
+            }
         }
         emuGot = filled;
-        rc_frame_hidden = rc_wide_render_skip = false;
+        rc_frame_hidden = rc_wide_render_skip = rc_wide_draw_skip = false;
         melonDS::WideGpuDSLazy = rc_3d_render_skip = false;
+        const double m0 = perfNow();
         if (ffMusic.playing)
         {
             // (The song's volume as the game has it now: its fades in and out.)
@@ -8775,8 +9710,28 @@ int main(int argc, char** argv)
             }
             ffMusic.MirrorVolumes(*nds, gameMusic.players && GameMusic::PlayersAt(gameMusic.players) ? gameMusic.players : nullptr, gameMusic.musicOn);
         }
-        emuMusicGot = ffMusic.playing ? ffMusic.Frame(musicBuf.data(), (int)(musicBuf.size() / 2)) : 0;
+        emuMusicGot = 0;
+        if (ffMusic.playing)
+        {
+            // (At most 4 at once: a longer hold-up, a song starting, is not made up.)
+            ffMusicDue += ffMusicAt > 0 ? (m0 - ffMusicAt) / (frameTime * 1000) : 1.0;
+            ffMusicAt = m0;
+            const int run = std::min((int)ffMusicDue, 4);
+            ffMusicDue = std::min(ffMusicDue - run, 1.0);
+            for (int k = 0; k < run; k++)
+                emuMusicGot += ffMusic.Frame(musicBuf.data() + (size_t)emuMusicGot * 2, (int)(musicBuf.size() / 2) - emuMusicGot);
+        }
+        else ffMusicDue = ffMusicAt = 0;
+        emuMusicOn = ffMusic.playing;
         emuMs = perfNow() - t0;
+        emuBeginMs = b1 - t0; // (a copy started: once a song, not each picture)
+        emuFramesMs = m0 - b1;
+        if (ffMusic.playing)
+        {
+            const double ms = emuMs - (m0 - t0);
+            ffMusicMs = ffMusicMs > 0 ? ffMusicMs * 0.9 + 0.1 * ms : ms;
+        }
+        else ffMusicMs = 0;
     };
     if (pipelined)
     {
@@ -8837,6 +9792,48 @@ int main(int argc, char** argv)
                 }
                 secondSince = 0; secondDrawnVersion = liveViewVersion; secondDrawnTab = liveTab; secondDrawnGlass = cfg.liveGlass;
             }
+        }
+        else if (DsDisplayState::Mode(secondDisplay.State()) == 2 && j.bot)
+        {
+            // (DS SPLIT: the touch screen or the Companion Window, the bar with the button to swap them under it.)
+            splitPx.resize((size_t)SPLIT_W * (SPLIT_H + SPLIT_BAR));
+            if (splitCompanion)
+            {
+                if (companionSnapshot.ready && liveViewVersion != companionVersion) { fillCompanionView(liveView); liveViewVersion = companionVersion; }
+                CompanionTabs::Battle(!liveView.battle.empty(), liveWasInBattle, liveTab, liveTabBeforeBattle);
+                if (splitDrawnVersion != liveViewVersion || splitDrawnTab != liveTab || splitCanvas.w != SPLIT_W)
+                {
+                    splitCanvas.Resize(SPLIT_W, SPLIT_H);
+                    splitCanvas.x0d = 0; splitCanvas.y0d = 0; splitCanvas.x1d = SPLIT_W; splitCanvas.y1d = SPLIT_H;
+                    splitCanvas.backdrop.clear();
+                    Glass::Backdrop(splitCanvas);
+                    CompanionWindow(splitCanvas, liveView, liveTab, splitTabRects, nullptr, true);
+                    splitDrawnVersion = liveViewVersion; splitDrawnTab = liveTab;
+                }
+                for (size_t i = 0; i < splitCanvas.px.size(); i++) splitPx[i] = splitCanvas.px[i] | 0xFF000000u;
+            }
+            else
+                for (int y = 0; y < SPLIT_H; y++)
+                {
+                    const uint32_t* s = j.bot + (size_t)(y / 3) * 256;
+                    uint32_t* d = &splitPx[(size_t)y * SPLIT_W];
+                    for (int x = 0; x < SPLIT_W; x++) d[x] = s[x / 3] | 0xFF000000u;
+                }
+            if (splitBarFor != (int)splitCompanion || splitBar.w != SPLIT_W)
+            {
+                // (The bar: one button, COMPANION under the touch screen, TOUCH SCREEN under the window.)
+                splitBarFor = splitCompanion;
+                splitBar.Resize(SPLIT_W, SPLIT_BAR);
+                splitBar.x0d = 0; splitBar.y0d = 0; splitBar.x1d = SPLIT_W; splitBar.y1d = SPLIT_BAR;
+                std::fill(splitBar.px.begin(), splitBar.px.end(), 0xFF0B1018u);
+                const std::string label = splitCompanion ? "TOUCH SCREEN" : "COMPANION";
+                const int ts = 24, bh = 62, bw = SettingsArt::W(label, ts, true) + 92, bx = (SPLIT_W - bw) / 2, by = (SPLIT_BAR - bh) / 2;
+                Glass::Round(splitBar, bx, by, bw, bh, bh * 0.5f, 0x1AFFFFFF, 0x40FFFFFF, 1.5f);
+                Glass::DrawIcon(splitBar, splitCompanion ? Glass::I_SCREENS : Glass::I_PEOPLE, bx + 38.0f, by + bh * 0.5f, 13.0f, Menu::GlassText);
+                SettingsArt::T(splitBar, bx + 66, by + bh / 2 + 9, label, ts, Menu::GlassText, true);
+            }
+            for (size_t i = 0; i < splitBar.px.size(); i++) splitPx[(size_t)SPLIT_W * SPLIT_H + i] = splitBar.px[i] | 0xFF000000u;
+            secondDisplay.Submit(splitPx.data(), SPLIT_W, SPLIT_H + SPLIT_BAR);
         }
         else secondDisplay.Submit(DsDisplayState::Swapped(secondDisplay.State()) ? j.top : j.bot);
         // (The widened battle picture, from what was grabbed after the frame: made here, beside
@@ -9044,6 +10041,26 @@ int main(int argc, char** argv)
             liveStale.clear();
             if (liveTex) SDL_RenderCopy(renderer, liveTex, &dr, &dr);
         }
+        if (j.cloudUsed && !backdropJustRead && j.cloudW > 0 && j.cloud.size() == (size_t)j.cloudW * j.cloudH)
+        {
+            if (!cloudTex || cloudTexW != j.cloudW || cloudTexH != j.cloudH)
+            {
+                if (cloudTex) SDL_DestroyTexture(cloudTex);
+                cloudTex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, j.cloudW, j.cloudH);
+                if (cloudTex)
+                {
+                    SDL_SetTextureBlendMode(cloudTex, SDL_BLENDMODE_BLEND);
+                    SDL_SetTextureScaleMode(cloudTex, SDL_ScaleModeLinear);
+                }
+                cloudTexW = j.cloudW;
+                cloudTexH = j.cloudH;
+            }
+            if (cloudTex)
+            {
+                SDL_UpdateTexture(cloudTex, nullptr, j.cloud.data(), j.cloudW * 4);
+                SDL_RenderCopyF(renderer, cloudTex, nullptr, &j.cloudDst);
+            }
+        }
         if (j.overlayUsed && !backdropJustRead)
         {
             if (!overlayTex || overlayTexW != j.outW || overlayTexH != j.outH)
@@ -9087,6 +10104,17 @@ int main(int argc, char** argv)
         }
     };
     auto presentFrame = [&](DrawJob& j, bool pace) {
+        // (FAST FORWARD: the picture's work besides its frames, from the last picture handed over
+        // to this one, before any wait. See ffPictureMs.)
+        if (ffPictureTimed && pace && pictureWorkFrom > 0)
+        {
+            double other = perfNow() - pictureWorkFrom - emuFramesMs - emuBeginMs;
+            // (One picture held up by something rare, the save written out, counts for at most
+            // twice the measure: what keeps coming back still raises it in a few dozen pictures.)
+            if (ffPictureMs > 0) other = std::min(other, ffPictureMs * 2 + 2.0);
+            if (other > 0) ffPictureMs = ffPictureMs > 0 ? ffPictureMs * 0.9 + 0.1 * other : other;
+        }
+        ffPictureTimed = false;
         // The screen is the clock (syncToDisplay). The work of this frame has already been
         // done; wait here, just before the next refresh, and hand the picture over then.
         // Waiting after Present on the DS's 59.8 a second instead is what walked past a
@@ -9146,7 +10174,11 @@ int main(int argc, char** argv)
             }
             lastShownAt = t;
         }
+        const double presentFrom = perfNow();
         SDL_RenderPresent(renderer);
+        // (The picture's work counted from here: with the screen's refresh as the clock, Present
+        // waits for it, which is not work; else Present's own time is.)
+        pictureWorkFrom = syncToDisplay ? perfNow() : presentFrom;
         if (perfOn)
         {
             const uint64_t r = SDL_GetPerformanceCounter();
@@ -9187,6 +10219,19 @@ int main(int argc, char** argv)
                 {
                     swapPaced = false;
                     fprintf(stderr, "[display] the driver took the swap interval but does not hold the pictures: FullDex paces them itself\n");
+                }
+                // (#250: on a variable refresh screen (G-Sync, FreeSync) a refresh lasts as long as the
+                // screen waits for a picture, so holding one for 4 of them at 240 Hz took about 100 ms:
+                // 9 pictures a second. Held over 1.6 times as long as its refreshes, 30 in a row: one
+                // refresh a picture and FullDex paces them itself, as when the swap interval is refused.)
+                const double held = refreshPeriod * refreshesPerFrame;
+                swapSlow = held > 0 && blocked > held * 1.6 ? swapSlow + 1 : 0;
+                if (swapSlow >= 30)
+                {
+                    swapPaced = false;
+                    SDL_GL_SetSwapInterval(1);
+                    fprintf(stderr, "[display] the driver holds each picture %.1f ms, not %.1f (a variable refresh screen?): FullDex paces them itself\n",
+                            blocked * 1000, held * 1000);
                 }
             }
             if (lastRefresh && blocked > 0.0005)
@@ -9279,9 +10324,10 @@ int main(int argc, char** argv)
 
     while (running && !Host::StopRequested)
     {
+        ffPictureTimed = false; // (frames run with no picture after them: not a picture's measure)
         if (timingFile)
         {
-            // (Written before the summary below takes the waits' counters back to 0.)
+            // (The CSV and summary sample the same cumulative counters independently.)
             const double t = perfNow();
             SsrThreadStats& ts = SsrStats();
             const uint64_t w3 = ts.Wait3DNs.load(), ww = ts.WaitWideNs.load();
@@ -9307,7 +10353,10 @@ int main(int argc, char** argv)
                 // thread and for the widescreen drawing; on the Switch also where those
                 // threads ran (frames started on cores 1 and 2), the clocks and temperatures.
                 SsrThreadStats& ts = SsrStats();
-                const double w3d = ts.Wait3DNs.exchange(0) / 1e6 / perfN, wwide = ts.WaitWideNs.exchange(0) / 1e6 / perfN;
+                // Keep cumulative waits intact: the timing CSV and adaptive detail read them too.
+                const uint64_t w3 = ts.Wait3DNs.load(), ww = ts.WaitWideNs.load();
+                const double w3d = (w3 - perfWait3D) / 1e6 / perfN, wwide = (ww - perfWaitWide) / 1e6 / perfN;
+                perfWait3D = w3; perfWaitWide = ww;
                 char extra[200];
                 snprintf(extra, sizeof(extra), "; waited for 3D %.2f wide %.2f ms (wide lines %d)", w3d, wwide, WideLinesNow);
                 std::string tail = extra;
@@ -9338,7 +10387,7 @@ int main(int argc, char** argv)
                 if (SsrProf::On)
                 {
                     static const char* const names[SsrProf::Count] = { "geometry", "2D top", "sound", "DMA", "wide lists",
-                        "in-between lists", "3D start", "2D bottom", "3D lines wait", "lists wait", "wide 3D start", "GPU send wait" };
+                        "in-between lists", "3D start", "2D bottom", "3D lines wait", "lists wait", "wide 3D start", "GPU send wait", "ARM9", "ARM7", "timers", "events" };
                     tail += "; of emulate:";
                     for (int i = 0; i < SsrProf::Count; i++)
                     {
@@ -9392,7 +10441,11 @@ int main(int argc, char** argv)
                 }
                 if (perfDsFrames > (uint64_t)perfN)
                 {
-                    snprintf(extra, sizeof(extra), "; fast forward: %.2f DS frames a frame", (double)perfDsFrames / perfN);
+                    // (With what the speed was chosen from: the frame that is shown, the one before it and
+                    // each hidden one, the music's copy and the rest of the picture's work, and the refreshes
+                    // a picture; for reports of fast forward's smoothness.)
+                    snprintf(extra, sizeof(extra), "; fast forward: %.2f DS frames a frame (shown frame %.2f ms, the one before %.2f ms, hidden %.2f ms, music's copy %.2f ms, the picture's other work %.2f ms, %d refresh%s a picture)",
+                        (double)perfDsFrames / perfN, ffShownMs, ffDrawnMs, ffHiddenMs, ffMusicMs, ffPictureMs, ffRefreshes, ffRefreshes == 1 ? "" : "es");
                     tail += extra;
                 }
                 perfDsFrames = 0;
@@ -9532,7 +10585,7 @@ int main(int argc, char** argv)
                 if (ev.type == SDL_QUIT) running = false;
                 else if (ev.type == SDL_TEXTINPUT && menu.open && (menuPage == PAGE_CSEARCH || menuPage == PAGE_RSEARCH))
                 {
-                    auto& query=menuPage==PAGE_RSEARCH?companionQuery:cheatQuery;
+                    auto& query=menuPage == PAGE_RSEARCH ? *rsearchQuery : cheatQuery;
                     for (const unsigned char c:std::string(ev.text.text))
                         if (query.size()<48 && (std::isalnum(c) || c==' ')) query+=(char)std::toupper(c);
                     buildMenu();
@@ -9696,10 +10749,12 @@ int main(int argc, char** argv)
                     }
                     if (ev.type == SDL_FINGERDOWN)
                     {
-                        // A finger on the screen brings the controls back (that finger only
-                        // touches the picture, see Down).
+                        // A finger where a control is brings the controls back (that finger only
+                        // touches the picture, see Down). Not one on the rest of the picture: a
+                        // handheld with its own buttons (Retroid Pocket 6, Discord 10 Nov) plays the
+                        // DS touch screen with a finger, and that brought them back every time.
                         touchPad.Down(ev.tfinger.fingerId, fx, fy);
-                        touchPad.visible = true;
+                        if (!touchPad.visible && touchPad.HitButton(fx, fy) != TouchPad::NONE) touchPad.visible = true;
                     }
                     else if (ev.type == SDL_FINGERMOTION) touchPad.Move(ev.tfinger.fingerId, fx, fy);
                     else touchPad.Up(ev.tfinger.fingerId);
@@ -9712,9 +10767,9 @@ int main(int argc, char** argv)
                     const int act = cfg.controls.ActionOfKey(sc);
                     if (menu.open && (menuPage == PAGE_CSEARCH || menuPage == PAGE_RSEARCH) && (k == SDLK_BACKSPACE || k == SDLK_RETURN || k == SDLK_KP_ENTER))
                     {
-                        auto& query=menuPage==PAGE_RSEARCH?companionQuery:cheatQuery;
+                        auto& query=menuPage == PAGE_RSEARCH ? *rsearchQuery : cheatQuery;
                         if (k == SDLK_BACKSPACE) {if(!query.empty())query.pop_back();buildMenu();}
-                        else {SDL_StopTextInput();if(menuPage==PAGE_RSEARCH)goPage(PAGE_REFERENCE,M_REFERENCE_QUERY);else{cheatWhere=-4;goPage(PAGE_CHEATS,M_CSEARCH);}}
+                        else {SDL_StopTextInput();if(menuPage==PAGE_RSEARCH)goPage(rsearchBack, rsearchBackItem);else{cheatWhere=-4;goPage(PAGE_CHEATS,M_CSEARCH);}}
                     }
                     else if (menu.open && (menuPage == PAGE_CSEARCH || menuPage == PAGE_RSEARCH) && k >= 32 && k < 127) {}
                     else if (menu.open && raTyping)
@@ -10152,10 +11207,13 @@ int main(int argc, char** argv)
 
         // Controller: the pause menu opens with Guide, or with Start and Select together.
         auto pressed = [&](int b) { return ps.btn[b] && !prevPad.btn[b]; };
-        bool comboMenu = ps.btn[PAD_START] && ps.btn[PAD_BACK];
+        // (Not with L and R held too: that is the games' own soft reset, L + R + START + SELECT, which
+        // opened this menu instead and so could not be done from a controller. Discord, 20 Nov.)
+        softResetHeld = ps.btn[PAD_LB] && ps.btn[PAD_RB] && ps.btn[PAD_BACK];
+        bool comboMenu = ps.btn[PAD_START] && ps.btn[PAD_BACK] && !softResetHeld;
         // (With START BUTTON on PAUSE MENU, a controller's START alone; the on-screen START of a
         // phone stays the DS's, beside its own MENU button.)
-        const bool startPress = cfg.startMenu && ctrlStart && !prevCtrlStart;
+        const bool startPress = cfg.startMenu && ctrlStart && !prevCtrlStart && !softResetHeld;
         if (pressed(PAD_GUIDE) || startPress || (!cfg.startMenu && comboMenu && !prevComboMenu)) toggleMenu = true;
         prevComboMenu = comboMenu;
         prevCtrlStart = ctrlStart;
@@ -10175,6 +11233,56 @@ int main(int argc, char** argv)
         static uint32_t testNavFrames = 0; // (counted from the run's start, as SSR_TEST_PAGE)
         ++testNavFrames;
         if (testNavAt >= 0 && testNavFrames == (uint32_t)testNavAt) { fdNav.open = true; readCompanion(true); fdNav.sel = std::clamp(testNavSel, 0, FdNav::APPS - 1); }
+        // (REPEL PROMPT: a Repel wearing off (its steps down to 0 as you walk) opens the watch on REPEL when the Bag has
+        // another, in the games that don't ask "use another?" themselves (Black 2 and White 2 do: repelType known).)
+        {
+            static int repelWas = -1;
+            static uint32_t repelLook = 0;
+            int repelNow = -1;
+            const bool watch = cfg.repelPrompt && cfg.navStyle != 4 && companionProfile.supported && companionProfile.repel &&
+                               !companionProfile.repelType && !companionProfile.pockets.empty() && !opt.lockstep && nds->MainRAM;
+            if (watch && !companionSnapshot.saveBase && frame - repelLook > 300) { repelLook = frame; readCompanion(); }
+            if (watch && companionSnapshot.saveBase)
+            {
+                const uint32_t at = companionSnapshot.saveBase + companionProfile.repel;
+                if (at >= 0x02000000 && at - 0x02000000 < (uint32_t)nds->MainRAMMask + 1) repelNow = nds->MainRAM[at - 0x02000000];
+            }
+            static int testRepelAt = -2, testRepelSteps = 0;
+            if (testRepelAt == -2) { testRepelAt = -1; if (const char* e = getenv("SSR_TEST_REPEL")) sscanf(e, "%d,%d", &testRepelAt, &testRepelSteps); }
+            if (testRepelAt >= 0 && frame >= (uint32_t)testRepelAt && companionSnapshot.saveBase && companionProfile.repel)
+            {
+                const uint32_t at = companionSnapshot.saveBase + companionProfile.repel;
+                if (at >= 0x02000000 && at - 0x02000000 < (uint32_t)nds->MainRAMMask + 1) { nds->MainRAM[at - 0x02000000] = (uint8_t)testRepelSteps; repelNow = testRepelSteps; }
+                fprintf(stderr, "[test] repel steps %d at frame %u\n", testRepelSteps, (unsigned)frame); testRepelAt = -1;
+            }
+            if (testRepelAt >= 0 && frame >= (uint32_t)testRepelAt && !companionSnapshot.saveBase) readCompanion(true);
+            if (!fdNav.open) fdNav.repelAsk = false;
+            if (repelWas > 0 && repelWas <= 4 && repelNow == 0 && !menu.open && !fdNav.open)
+            {
+                readCompanion(true);
+                bool another = false;
+                for (const auto& it : companionSnapshot.items) if (it.pocket == 0 && it.quantity > 0 && (it.id == 76 || it.id == 77 || it.id == 79)) another = true;
+                if (another) { fdNav.open = true; fdNav.sel = FdNav::REPEL; fdNav.resetAsk = 0; fdNav.repelAsk = true; }
+            }
+            repelWas = repelNow;
+        }
+        // (WARN OVER THE CAP: a party Pokemon's level going up past the cap, said once per level. SSR_TEST_LEVELCAP:
+        // a test's cap, and each Pokemon first seen a level lower, so the warning shows at once.)
+        if (cfg.levelCapWarn && companionSnapshot.ready && frame % 30 == 0 && levelCap)
+        {
+            static std::map<uint32_t, int> capSeen;
+            static const bool capTest = getenv("SSR_TEST_LEVELCAP") != nullptr;
+            const int cap = levelCap();
+            for (const auto& m : companionSnapshot.party)
+            {
+                if (m.egg || !m.personality || m.level <= 0) continue;
+                auto it = capSeen.find(m.personality);
+                if (it == capSeen.end()) { capSeen[m.personality] = capTest ? m.level - 1 : m.level; it = capSeen.find(m.personality); }
+                if (cap > 0 && m.level > it->second && m.level > cap)
+                    say(UiLang::F("{0} IS OVER THE LEVEL CAP: Lv {1} OF {2}", { CompanionBattle::Upper(m.nickname.empty() ? companionMetadata.Species(m.species) : m.nickname), std::to_string(m.level), std::to_string(cap) }));
+                it->second = m.level;
+            }
+        }
         if (!menu.open && pressed(PAD_LS) && cfg.navStyle != 4) fdNavToggle = true; // (OFF: the left stick as before, below)
         if (menu.open) { fdNav.open = false; fdNavToggle = false; }
         const uint32_t fdNavKeys = PadKeys(ps, cfg.byLabel) | kbKeysHeld, fdNavDown = fdNavKeys & ~fdNavKeysWas;
@@ -10239,7 +11347,8 @@ int main(int argc, char** argv)
             switch (fdNavUse)
             {
             case FdNav::FLY:
-                if (!canAct || !flyGame.Supported()) say("FLY: NOT IN THIS GAME YET");
+                if (!flyGame.Supported() && freeFlight.supported && !opt.lockstep) { fdNav.open = false; swallowMenuButtons = true; startFly(); }
+                else if (!canAct || !flyGame.Supported()) say("FLY: NOT IN THIS GAME YET");
                 else if (startFly()) { fdNav.open = false; swallowMenuButtons = true; }
                 break;
             case FdNav::PC:
@@ -10319,6 +11428,19 @@ int main(int argc, char** argv)
             // (The keyboard's arrows too, for the repeat below: their key presses come as events.)
             const Uint8* ks = SDL_GetKeyboardState(nullptr);
             if (ks) { heldNow.up |= ks[SDL_SCANCODE_UP] != 0; heldNow.down |= ks[SDL_SCANCODE_DOWN] != 0; }
+        }
+        {
+            // (A direction let go for under 45 ms is still held: some pads (an 8BitDo Lite 2 on an
+            // iPad, #202) drop the D-pad for a moment while it is held, and the menu moved twice.)
+            static Uint32 seenAt[4] = {};
+            const Uint32 nowTicks = SDL_GetTicks();
+            bool* now4[4] = { &heldNow.up, &heldNow.down, &heldNow.left, &heldNow.right };
+            const bool was4[4] = { heldNav.up, heldNav.down, heldNav.left, heldNav.right };
+            for (int i = 0; i < 4; i++)
+            {
+                if (*now4[i]) seenAt[i] = nowTicks;
+                else if (was4[i] && nowTicks - seenAt[i] < 45) *now4[i] = true;
+            }
         }
         if (menu.open)
         {
@@ -10526,6 +11648,10 @@ int main(int argc, char** argv)
                 else goPage(PAGE_SLOT,M_SLOT_SAVE);
                 hit=-1;
             }
+            if(id==M_FREEFLIGHT && dir==0)
+            {
+                if(startFreeFlight()){menu.open=false;swallowMenuButtons=true;}
+            }
             if(id>=M_FLY0 && id<M_FLY0+flyGame.count && dir==0)
             {
                 if(flyTo(id-M_FLY0)){menu.open=false;swallowMenuButtons=true;}
@@ -10533,7 +11659,9 @@ int main(int argc, char** argv)
             }
             if(id>=M_CPARTY0 && id<M_CPARTY0+6 && dir==0)
             {companionMon=id-M_CPARTY0;goPage(PAGE_CMON,-1);hit=-1;}
-            if(id>M_CDEX0 && id<=M_CDEX0+649 && dir==0)
+            if(id>=M_CFORM0 && id<M_CFORM0+2048 && dir==0)
+            {companionSpecies=id-M_CFORM0;companionDexMoves=false;goPage(PAGE_CDEXDETAIL,-1);hit=-1;}
+            if(id>M_CDEX0 && id<M_CDEX0+2000 && dir==0)
             {
                 // (POKEDEX: an entry not yet seen shown when chosen; the rest is all in the preview.
                 // Opened from elsewhere, as the reference, the entry's own page.)
@@ -10550,7 +11678,7 @@ int main(int argc, char** argv)
                 else goPage(PAGE_CDEXDETAIL,-1);
                 hit=-1;
             }
-            if(id>M_CITEM0 && id<M_CITEM0+2048 && dir==0 && menuPage!=PAGE_CBAG) // (BAG: all of it is in the preview)
+            if(id>M_CITEM0 && id<M_CITEM0+3000 && dir==0 && menuPage!=PAGE_CBAG) // (BAG: all of it is in the preview)
             {companionItem=id-M_CITEM0;goPage(PAGE_CITEM,-1);hit=-1;}
             if(id>=M_RRESULT0 && id<M_RRESULT0+4096 && menuPage==PAGE_REFERENCE && dir==0)
             {
@@ -10610,14 +11738,15 @@ int main(int argc, char** argv)
                 restoreChoice=id-M_BACKUP0;goPage(PAGE_RESTORE_CONFIRM,M_BACK);hit=-1;
             }
             if (id >= M_KEY0 && id <= M_KEY_SYMBOLS && dir == 0) { keyPress(hit); hit = -1; }
-            auto& activeQuery=menuPage==PAGE_RSEARCH?companionQuery:cheatQuery;
+            auto& activeQuery=menuPage == PAGE_RSEARCH ? *rsearchQuery : cheatQuery;
             switch (id)
             {
             case M_CSEARCH:
                 goPage(PAGE_CSEARCH,M_KEY0+16);SearchTyping("Search for a code");hit=-1;break;
-            case M_REFERENCE:companionReferenceReturn=false;goPage(PAGE_REFERENCE,M_REFERENCE_QUERY);hit=-1;break;
+            case M_REFERENCE:companionReferenceReturn=false;goPage(rsearchBack, rsearchBackItem);hit=-1;break;
             case M_REFERENCE_KIND:companionReferenceKind=(companionReferenceKind+(dir<0?4:1))%5;break;
-            case M_REFERENCE_QUERY:goPage(PAGE_RSEARCH,M_KEY0+16);SearchTyping("Search");hit=-1;break;
+            case M_REFERENCE_QUERY:rsearchQuery=&companionQuery;rsearchBack=PAGE_REFERENCE;rsearchBackItem=M_REFERENCE_QUERY;goPage(PAGE_RSEARCH,M_KEY0+16);SearchTyping("Search");hit=-1;break;
+            case M_CDEX_SEARCH:rsearchQuery=&companionDexQuery;rsearchBack=PAGE_CDEX;rsearchBackItem=M_CDEX_SEARCH;goPage(PAGE_RSEARCH,M_KEY0+16);SearchTyping("Search");hit=-1;break;
             case M_SEARCH_LETTER:
                 if(dir)searchLetter=(searchLetter+(dir<0 ? (int)searchLetters.size()-1 : 1))%(int)searchLetters.size();
                 else if(activeQuery.size()<48)activeQuery+=searchLetters[searchLetter];
@@ -10626,7 +11755,7 @@ int main(int argc, char** argv)
             case M_SEARCH_DELETE: if(!activeQuery.empty())activeQuery.pop_back();break;
             case M_SEARCH_CLEAR: activeQuery.clear();break;
             case M_SEARCH_DONE:
-                SDL_StopTextInput();if(menuPage==PAGE_RSEARCH)goPage(PAGE_REFERENCE,M_REFERENCE_QUERY);else{cheatWhere=-4;goPage(PAGE_CHEATS,M_CSEARCH);}hit=-1;break;
+                SDL_StopTextInput();if(menuPage==PAGE_RSEARCH)goPage(rsearchBack, rsearchBackItem);else{cheatWhere=-4;goPage(PAGE_CHEATS,M_CSEARCH);}hit=-1;break;
             case M_CINFO: goPage(PAGE_CINFO,-1);hit=-1;break;
             case M_CDETAIL_TOGGLE:
                 if(cheatDetail>=0 && cheatDetail<(int)cheats.items.size())
@@ -10654,6 +11783,11 @@ int main(int argc, char** argv)
                 hit=-1;break;
             case M_LOAD_CONFIRM:
                 loadFromSlot=-1;loadQuickNow();menu.open=false;swallowMenuButtons=true;hit=-1;break;
+            case M_HMANYWHERE:
+                hmAnywhere.on = cfg.hmAnywhere = !hmAnywhere.on;
+                cfg.Save(opt.config);
+                Achievements::SetCheats(cheats.On() > 0 || exclusives.on || hmAnywhere.on);
+                break;
             case M_BOTHVER:
                 // (Achievements are not followed while it is on, as with a cheat: the other
                 // version's Pokemon are for the other version's players.)
@@ -10689,6 +11823,8 @@ int main(int argc, char** argv)
             }
             case M_SMART_FAST:cfg.smartFast=!cfg.smartFast;cfg.Save(opt.config);break;
             case M_ENCSHOWN: cfg.encountersShown = !cfg.encountersShown; cfg.Save(opt.config); break;
+            case M_REPELPROMPT: cfg.repelPrompt = !cfg.repelPrompt; cfg.Save(opt.config); break;
+            case M_LEVELCAPWARN: cfg.levelCapWarn = !cfg.levelCapWarn; cfg.Save(opt.config); break;
             case M_ZOOM:cfg.zoom=!cfg.zoom;cfg.Save(opt.config);break;
             case M_ZOOM_TEXT:cfg.zoomText=!cfg.zoomText;cfg.Save(opt.config);break;
             case M_SLOW_MOTION:cfg.slowDivisor=dir<0?(cfg.slowDivisor==1?4:cfg.slowDivisor==4?2:1):(cfg.slowDivisor==1?2:cfg.slowDivisor==2?4:1);cfg.Save(opt.config);break;
@@ -10706,7 +11842,7 @@ int main(int argc, char** argv)
                     Savestate state(bytes.data(),(u32)bytes.size(),false);
                     bool restored=!state.Error&&nds->DoSavestate(&state)&&!state.Error;
                     if(!keep.empty())nds->SetNDSSave(keep.data(),(u32)keep.size());
-                    if(restored){rc_reset();pk_nds_call_reset();flyCheckJob=flyJob=0;Achievements::Reset();SetClock(*nds,false);say("REWOUND TO PREVIOUS SNAPSHOT");}
+                    if(restored){rc_reset();pk_nds_call_reset();flyCheckJob=flyJob=0;freeFlight.on=false;Achievements::Reset();SetClock(*nds,false);say("REWOUND TO PREVIOUS SNAPSHOT");}
                     else say("REWIND FAILED");
                     menu.open=false;swallowMenuButtons=true;hit=-1;
                 }
@@ -10717,6 +11853,45 @@ int main(int argc, char** argv)
             case M_HUB_CHEATS: goPage(PAGE_HUB_CHEATS, M_CHEATS); hit = -1; break;
             case M_HUB_FAST: fastLock = !fastLock; cfg.fastLock = fastLock; cfg.Save(opt.config); break;
             case M_HUB_SETTINGS: goPage(PAGE_HUB_SETTINGS, M_DISPLAY); hit = -1; break;
+            case M_DIAGNOSTICS:
+            {
+                // (REPORT A BUG: the player's clipboard, and diagnostics.txt beside game.log.)
+                std::fflush(stderr);
+                char system[160] = {};
+                std::snprintf(system, sizeof system, "%s, %d cores, %d MB RAM", SDL_GetPlatform(), SDL_GetCPUCount(), SDL_GetSystemRAM());
+                int ww = 0, wh = 0;
+                if (window) SDL_GetWindowSize(window, &ww, &wh);
+                std::string game = opt.rom;
+                const std::size_t slash = game.find_last_of("/\\");
+                if (slash != std::string::npos) game = game.substr(slash + 1);
+#ifdef SSR_VERSION
+                const char* appVersion = SSR_VERSION;
+#else
+                const char* appVersion = FULLDEX_VERSION; // (the all-games build: launcher.h's number)
+#endif
+                char* base = SDL_GetBasePath();
+                const std::string dir = base ? base : ".";
+                if (base) SDL_free(base);
+                std::vector<std::pair<std::string, std::string>> fields = {
+                    { "version", appVersion },
+                    { "platform", Diagnostics::PlatformName() },
+                    { "system", system },
+                    { "game", game },
+                    { "layout", cfg.layout },
+                    { "ui size", cfg.uiSize },
+                    { "language", UiLang::Codes[UiLang::lang] },
+                    { "3D", cfg.gpu3d ? "GPU" : "software" },
+                    { "screen", std::to_string(ww) + "x" + std::to_string(wh) },
+                };
+                bool copied = false;
+                const std::string saved = Diagnostics::Report(Diagnostics::FindLog(dir), fields,
+                    +[](const std::string& text) { return SDL_SetClipboardText(text.c_str()) == 0; }, copied);
+                // (Stay paused, and say what happened on a card: COPY AGAIN or CLOSE.)
+                diagResult = copied ? 1 : !saved.empty() ? 2 : 3;
+                goPage(PAGE_DIAGNOSTICS, M_BACK);
+                hit = -1;
+                break;
+            }
             case M_HUB_QUIT: confirmReset = false; goPage(PAGE_QUIT_CONFIRM, M_BACK); hit = -1; break; // (straight to "are you sure?")
             case M_STATES:goPage(PAGE_STATES,M_SLOT0);hit=-1;break;
             case M_SLOT_SAVE:
@@ -10818,11 +11993,12 @@ int main(int argc, char** argv)
                     hubPage=-1;goPage(PAGE_MAIN,tileId);hit=-1;break;
                 }
                 if(menuPage==PAGE_QUIT_CONFIRM){if(confirmReset)goPage(PAGE_PLAYBACK,M_RESET);else goPage(PAGE_MAIN,M_HUB_QUIT);hit=-1;break;}
+                if(menuPage==PAGE_DIAGNOSTICS){goPage(PAGE_HUB_SETTINGS,M_DIAGNOSTICS);hit=-1;break;}
                 if(menuPage==PAGE_MATCHUPS){goPage(PAGE_COMPANION,M_MATCHUPS);hit=-1;break;}
                 if(menuPage==PAGE_CMAP){goPage(PAGE_CLOCATION,M_CMAP);hit=-1;break;}
                 if(menuPage==PAGE_CENCOUNTERS){goPage(PAGE_CLOCATION,M_CENCOUNTERS);hit=-1;break;}
                 if(menuPage==PAGE_FLY){goPage(flyBackPage,M_FLY);hit=-1;break;}
-                if(menuPage==PAGE_RSEARCH){SDL_StopTextInput();goPage(PAGE_REFERENCE,M_REFERENCE_QUERY);hit=-1;break;}
+                if(menuPage==PAGE_RSEARCH){SDL_StopTextInput();goPage(rsearchBack, rsearchBackItem);hit=-1;break;}
                 if(menuPage==PAGE_REFERENCE){goPage(PAGE_COMPANION,M_REFERENCE);hit=-1;break;}
                 if(menuPage==PAGE_RDETAIL || (companionReferenceReturn&&(menuPage==PAGE_CITEM||menuPage==PAGE_CDEXDETAIL))){companionReferenceReturn=false;goPage(PAGE_REFERENCE,M_RRESULT0+companionReferenceId);hit=-1;break;}
                 if(menuPage==PAGE_EXTRAS){goPage(PAGE_MAIN,M_EXTRAS);hit=-1;break;}
@@ -10837,6 +12013,8 @@ int main(int argc, char** argv)
                 if(menuPage==PAGE_STATES){goPage(PAGE_MAIN,M_STATES);hit=-1;break;}
                 if(menuPage==PAGE_CITEM){goPage(PAGE_CBAG,M_CITEM0+companionItem);hit=-1;break;}
                 if(menuPage==PAGE_CMON){goPage(PAGE_CPARTY,M_CPARTY0+companionMon);hit=-1;break;}
+                if(menuPage==PAGE_CDEXDETAIL&&companionMetadata.engine.IsForm(companionSpecies)) // (a form: back to its species)
+                {const int form=companionSpecies;companionSpecies=companionMetadata.engine.Base(form);goPage(PAGE_CDEXDETAIL,M_CFORM0+form);hit=-1;break;}
                 if(menuPage==PAGE_CDEXDETAIL){goPage(PAGE_CDEX,M_CDEX0+companionSpecies);hit=-1;break;}
                 if(menuPage>PAGE_COMPANION&&menuPage<=PAGE_CLOCATION)
                 {if(menuPage==PAGE_CDEX){goPage(PAGE_MAIN,M_CDEX);hit=-1;break;} // (POKEDEX: its own tile)
@@ -11145,6 +12323,21 @@ int main(int argc, char** argv)
                 {liveTab=i;liveTabBeforeBattle=-1;}
         }
         companionFingerDown=panelDown;
+        if(DsDisplayState::Mode(secondScreenState)==2&&(secondScreenState&DsDisplayState::Ready))
+        {
+            // (DS SPLIT: the button under the picture swaps the touch screen and the Companion Window; on the window, a tab tapped: that tab.)
+            const bool down=(secondScreenState&(1ULL<<24))!=0;
+            const int x=secondScreenState&4095,y=(secondScreenState>>12)&4095;
+            if(down&&!splitDown)
+            {
+                if(y>=SPLIT_H){splitCompanion=!splitCompanion;splitDrawnVersion=~0u;}
+                else if(splitCompanion)
+                    for(int i=0;i<6;i++)
+                        if(x>=splitTabRects[i][0]&&x<splitTabRects[i][0]+splitTabRects[i][2]&&y>=splitTabRects[i][1]&&y<splitTabRects[i][1]+splitTabRects[i][3])
+                        {liveTab=i;liveTabBeforeBattle=-1;}
+            }
+            splitDown=down;
+        }
         const bool fastDown = kbFast || ps.rt > 0.5f;
         if (fastButton.Update(cfg.fastButtonToggle, fastDown, fastInputFocused && !menu.open && !swallowMenuButtons, fastLock))
         {
@@ -11156,6 +12349,7 @@ int main(int argc, char** argv)
         SmButtons::S().clock = frame;
         SmButtons::S().on = cfg.battleButtons == 4;
         int speed = 1;
+        bool ffTapSlow = false; // (fast forward held, at normal speed for a direction's first quarter second: below)
         ffRefreshes = 1;
         if (!paused && !swallowMenuButtons)
         {
@@ -11166,7 +12360,7 @@ int main(int argc, char** argv)
             if (loadEdge) loadQuick();
             if (resetEdge) { resetGame(); say("GAME RESET"); }
             PadState toGame = ps;
-            if (cfg.startMenu && ctrlStart) toGame.btn[PAD_START] = touchStart; // (START is the menu's)
+            if (cfg.startMenu && ctrlStart && !softResetHeld) toGame.btn[PAD_START] = touchStart; // (START is the menu's, but for the soft reset)
             if (fdNav.open) toGame = PadState(); // (FULLDEX NAV's buttons are its own)
             keys |= PadKeys(toGame, cfg.byLabel);
             // Only presses made while the command strip is up count; anything done in the bag or
@@ -11207,7 +12401,14 @@ int main(int argc, char** argv)
             }
         }
 #ifdef __SWITCH__
-        SwitchPlatform::FastClock(!paused && fastRequested); // (#227: a faster processor while it is on)
+        // (#227: a faster processor while fast forward is on; with CPU BOOST (cpu_boost=1, the
+        // default) all the time a game runs, for HeartGold's cities and the like: a frame there took
+        // 22 ms at the standard 1020 MHz. Back to the standard speed in the pause menu.)
+        SwitchPlatform::FastClock(!paused && (fastRequested || cfg.cpuBoost));
+        {
+            static int clockCheck = 0;
+            if (!paused && cfg.cpuBoost && ++clockCheck >= 600) { clockCheck = 0; SwitchPlatform::FastClockCheck(); }
+        }
 #endif
         // Fast forward (4x) while the right trigger (ZR on the Switch) or Left Shift is held, or
         // locked on from the menu.
@@ -11225,14 +12426,37 @@ int main(int argc, char** argv)
             // number in use is kept until it clearly no longer fits, or one more clearly does,
             // so that it does not flicker between two.
             static int oneRefresh = 0;
-            if (ffShownMs > 0 && ffHiddenMs > 0 && !opt.headless)
+            if (ffShownMs > 0 && ffDrawnMs > 0 && !opt.headless)
             {
-                const double room = paceTime * 1000 - 3.0;
-                auto fits = [&](int n, double slack) { return n >= 2 && n <= cfg.fastSpeed && (ffShownMs + (n - 1) * ffHiddenMs) * slack <= room; };
-                if (!fits(oneRefresh, 0.95)) oneRefresh = 0;
+                // (Besides the frames: the picture's own work, as measured where it is done on the
+                // same thread, ffPictureMs, with the music's copy in it; else about 3 ms beside the
+                // music's copy, which is on the frames' thread. A millisecond more to spare there
+                // too had two frames a picture, which fitted, taken for too many by turns: a
+                // picture every refresh and every second refresh, back and forth.)
+                const double other = pipelined ? 3.0 + ffMusicMs : std::max(3.0, ffPictureMs);
+                const double paceMs = paceTime * 1000;
+                // (The frames of n: the shown one, the one before, and n - 2 that draw nothing, as
+                // last measured; none measured yet, as the one before.)
+                const double hidden = ffHiddenMs > 0 ? ffHiddenMs : ffDrawnMs;
+                auto framesMs = [&](int n) { return ffShownMs + ffDrawnMs + (n - 2) * hidden; };
+                // (On one thread, the picture's work and its frames together within the refresh:
+                // a little over is a late picture there, so the number is kept only while it
+                // fits, and taken up with a tenth of the whole to spare. Queued ahead (the
+                // pipeline), the frames within what the picture's work leaves, kept while a
+                // little over: the frames around make it up.)
+                auto fits = [&](int n, double slack) {
+                    return n >= 2 && n <= cfg.fastSpeed &&
+                        (pipelined ? framesMs(n) * slack <= paceMs - other : (framesMs(n) + other) * slack <= paceMs);
+                };
+                if (!fits(oneRefresh, pipelined ? 0.95 : 1.0)) oneRefresh = 0;
                 for (int n = cfg.fastSpeed; n > oneRefresh && n >= 2; n--)
                     if (fits(n, 1.1)) { oneRefresh = n; break; }
-                if (oneRefresh * 2 >= speed) speed = oneRefresh;
+                // (A picture every refresh wherever two frames or more fit in one, whatever the speed
+                // set; a whole number of refreshes apart only where not even two fit. Fewer pictures
+                // of more frames each, 8x on a Steam Deck, which cannot run eight frames a refresh,
+                // was far choppier than 4x. Phones and the Switch too: they kept the older rule, a
+                // picture every refresh only within half the speed set, and stuttered the same way.)
+                if (oneRefresh >= 2) speed = oneRefresh;
                 // Otherwise the pictures are shown a whole number of refreshes apart, as many as
                 // their frames take. Shown as each was ready, pictures 25 ms apart reached a
                 // 60 Hz screen 17 and 33 ms apart by turns, which is the judder in the
@@ -11240,7 +12464,7 @@ int main(int argc, char** argv)
                 static int refreshes = 1;
                 if (speed != oneRefresh)
                 {
-                    const double need = (ffShownMs + (speed - 1) * ffHiddenMs + 3.0) / (paceTime * 1000);
+                    const double need = (framesMs(speed) + other) / paceMs;
                     if (need > refreshes) refreshes = (int)std::ceil(need);
                     else if (need * 1.1 < refreshes - 1) refreshes = std::max(1, (int)std::ceil(need * 1.1));
                     ffRefreshes = refreshes = std::clamp(refreshes, 1, 4);
@@ -11295,7 +12519,7 @@ int main(int argc, char** argv)
                 : lastFieldForSpeed;
             // (FAST FORWARD turned on in the menu stays on whatever is pressed (#111): the quarter second is for
             // fast forward held on its button, where a quick tap in a menu would otherwise move two or three places.)
-            if (speed > 1 && dirs && !freeWalk && !fastLock && now - dirSince < 250) speed = 1;
+            if (speed > 1 && dirs && !freeWalk && !fastLock && now - dirSince < 250) { speed = 1; ffTapSlow = true; }
             if (speed == 1) ffRefreshes = 1;
         }
         prevPad = ps;
@@ -11320,10 +12544,22 @@ int main(int argc, char** argv)
         // The ROM says per scene whether it wants both screens (the intro movie).
         if (singleScreenRom && !opt.layoutGiven)
             layout.mode = *singleScreenFlag ? preSingleLayout : LayoutMode::Merged;
+#ifdef SSR_PHONE
+        if (layout.mode != orientationLayout)
+        {
+            MobileOrientation::Game(layout.mode == LayoutMode::Vertical);
+            orientationLayout = layout.mode;
+        }
+#endif
         SDL_Rect rects[2];
         Layout effectiveLayout = layout;
         if (DsDisplayState::Physical(secondScreenState)) effectiveLayout.mode = DsDisplayState::Swapped(secondScreenState) ? LayoutMode::Bottom : LayoutMode::Top;
-        LayoutRects(effectiveLayout, outW, outH, rects);
+        auto placeScreens = [&]() {
+            const int controlPanel = touchPadUsed && touchPad.visible && effectiveLayout.mode == LayoutMode::Vertical
+                                   ? TouchPad::PortraitHeight(outW, outH) : 0;
+            LayoutRects(effectiveLayout, outW, outH - controlPanel, rects);
+        };
+        placeScreens();
         const bool merged = effectiveLayout.mode == LayoutMode::Merged;
         {
             static const float aspectValue[] = { 0.0f, 16.0f / 9, 16.0f / 10, 3.0f / 2, 4.0f / 3 };
@@ -11416,7 +12652,7 @@ int main(int argc, char** argv)
             else if (!opt.headless)
             {
                 const uint64_t ns = SsrStats().WaitWideNs.load();
-                const uint64_t waited = ns >= lastWideNs ? ns - lastWideNs : ns; // (the timing lines reset it)
+                const uint64_t waited = ns >= lastWideNs ? ns - lastWideNs : ns;
                 lastWideNs = ns;
                 if (speed > 1) {} // (fast forward: see above)
                 else if (waited > 1500000)
@@ -11438,7 +12674,39 @@ int main(int argc, char** argv)
                     }
                 }
             }
-            WideLinesNow = std::min(adaptLines, cfg.wideLines);
+            // (What LOWER RES WHEN BUSY asks for, kept to a few sizes and slow to come back up: it went up a tenth after
+            // 2 calm seconds and down again a moment later, a new size about once a second, and each size change makes
+            // the graphics chip wait and its pictures' memory be made again: stutter on the Switch, and #257's crash
+            // after ten minutes. Down at once; up only after the wait, which doubles each time it has to come down
+            // again within 10 seconds of going up (2, 4, 8 ... 30 seconds), back to 2 after a minute at full detail.)
+            {
+                static int levelLines = 0, upFrames = 0, upWait = 120;
+                static uint32_t wentUp = 0, atFull = 0;
+                const int full = cfg.wideLines;
+                auto snap = [&](int lines) {
+                    for (const int pct : { 100, 80, 64, 50 })
+                    {
+                        const int l = std::max(192, full * pct / 100 / 8 * 8);
+                        if (l <= lines) return l;
+                    }
+                    return std::max(192, std::min(lines, full));
+                };
+                const int want = snap(std::min(adaptLines, full));
+                if (!levelLines || levelLines > full || !cfg.autoDetail) levelLines = std::min(adaptLines, full);
+                else if (want < levelLines)
+                {
+                    if (frame - wentUp < 600) upWait = std::min(1800, upWait * 2);
+                    levelLines = want;
+                    upFrames = 0;
+                }
+                else if (want > levelLines)
+                {
+                    if (++upFrames >= upWait) { levelLines = want; upFrames = 0; wentUp = frame; }
+                }
+                else upFrames = 0;
+                if (levelLines >= full) { if (++atFull >= 3600) upWait = 120; } else atFull = 0;
+                WideLinesNow = levelLines;
+            }
             // While fast forwarding, at most 360 lines (not in the tests without a window) with
             // FAST FORWARD LOW RES on: it shows one frame in several, and the detail comes
             // straight back when it stops.
@@ -11498,7 +12766,10 @@ int main(int argc, char** argv)
                 if (zoomLog && frame % 10 == 0)
                     fprintf(stderr, "[zoom] frame %u field %d close %d level %d zoom %.2f look %.2f,%.2f keys %03x walk %d\n", (unsigned)frame, (int)onField, (int)close,
                             dsZoom.level, dsZoom.zoom, dsZoom.lookX, dsZoom.lookY, (unsigned)keys, (int)dsZoomWalking);
-                melonDS::Wide.Zoom = testZoom > 1 ? (onField ? testZoom : 1.0f) : dsZoom.zoom;
+                // (FREE FLIGHT: the camera rises while flying and comes down on landing.)
+                freeFlight.zoom += ((freeFlight.on && onField ? 1.7f : 1.0f) - freeFlight.zoom) * 0.06f;
+                if (std::fabs(freeFlight.zoom - 1.0f) < 0.005f) freeFlight.zoom = 1.0f;
+                melonDS::Wide.Zoom = testZoom > 1 ? (onField ? testZoom : 1.0f) : std::max(dsZoom.zoom, freeFlight.zoom);
                 melonDS::Wide.LookX = dsZoom.lookX;
                 melonDS::Wide.LookY = dsZoom.lookY;
             }
@@ -11511,7 +12782,7 @@ int main(int argc, char** argv)
         // Filled in after the frame has run: the renderer hands over its picture then.
         WideImage wideImage;
         bool battleRenderLater = false; // see BattleGrab
-        auto takeWideImage = [&]() {
+        auto takeWideImageNow = [&]() {
             wideImage = WideImage();
             battleRenderLater = false;
             // A battle on a wide view: the screen widened (battlewide.h) instead of the bars.
@@ -11523,6 +12794,7 @@ int main(int argc, char** argv)
                     world.pixels = melonDS::Wide.Front;
                     world.w = melonDS::Wide.FrontW;
                     world.h = melonDS::Wide.FrontH;
+                    world.serial = melonDS::Wide.FrontSerial;
                 }
                 const float vw = MergedMakeView(outW, outH).width;
                 const int tu = topUnitOf();
@@ -11565,6 +12837,7 @@ int main(int argc, char** argv)
                 wideImage.pixels = melonDS::Wide.Front;
                 wideImage.w = melonDS::Wide.FrontW;
                 wideImage.h = melonDS::Wide.FrontH;
+                wideImage.serial = melonDS::Wide.FrontSerial;
                 // Fades: the game darkens or whitens its screen with the master brightness
                 // register, or with a brightness effect on the 3D layer.
                 const auto& unit = wideUnit;
@@ -11592,6 +12865,46 @@ int main(int argc, char** argv)
                     fprintf(stderr, "[wide] frame %u: picture %d, scene %s wide %d, renderer on %d, fade %d/%d\n", frame,
                         now & 1, scene.name, (now >> 1) & 1, (now >> 2) & 1, wideImage.fadeMode, wideImage.fade);
                 last = now;
+            }
+        };
+        // (Black and White's Fly and the like: a still picture of the world covers the top screen while the 3D
+        // world stops. Beside it, the world as it last was in the wide view, rather than bars, when the picture is
+        // of it: see MergedHeldWorld.)
+        auto takeWideImage = [&]() {
+            takeWideImageNow();
+            static std::vector<uint32_t> heldWorldPx;
+            static WideImage heldWorld;
+            static int heldCount = 0;
+            static uint32_t heldFrame = 0, narrowFrame = 0;
+            auto drawnAtEdges = [&]() {
+                int n = 0;
+                for (int y = 0; y < wideImage.h; y += 8)
+                {
+                    const uint32_t* row = wideImage.pixels + (size_t)y * wideImage.w;
+                    n += (row[0] >> 24) && (row[wideImage.w - 1] >> 24);
+                }
+                return n * 8 * 2 > wideImage.h;
+            };
+            if (scene.wide && !scene.narrow && wideImage.pixels && !wideImage.placed && wideImage.w > 0 && wideImage.h > 0)
+            {
+                if (heldFrame != frame && drawnAtEdges())
+                {
+                    heldWorldPx.assign(wideImage.pixels, wideImage.pixels + (size_t)wideImage.w * wideImage.h);
+                    heldWorld = wideImage;
+                    heldWorld.pixels = heldWorldPx.data();
+                    heldFrame = frame;
+                }
+            }
+            else if (!scene.wide) heldWorld = WideImage();
+            if (scene.wide && scene.narrow && heldWorld.pixels)
+            {
+                if (frame - narrowFrame > 1) heldCount++;
+                narrowFrame = frame;
+                const int mode = wideImage.fadeMode, f = wideImage.fade;
+                wideImage = heldWorld;
+                wideImage.fadeMode = mode;
+                wideImage.fade = f;
+                wideImage.held = heldCount;
             }
         };
         if (!paused)
@@ -12099,19 +13412,279 @@ int main(int argc, char** argv)
                 }
             }
             int secondX = 0, secondY = 0;
-            if (DsDisplayState::Touch(secondScreenState, secondX, secondY))
+            bool secondTouch = false;
+            if (DsDisplayState::Mode(secondScreenState) == 2)
+            {
+                // (DS SPLIT's picture: the touch screen three times over, the button's bar under it.)
+                const int x = secondScreenState & 4095, y = (secondScreenState >> 12) & 4095;
+                if ((secondScreenState & DsDisplayState::Ready) && (secondScreenState & (1ULL << 24)) && !splitCompanion && x < SPLIT_W && y < SPLIT_H)
+                { secondX = x / 3; secondY = y / 3; secondTouch = true; }
+            }
+            else secondTouch = DsDisplayState::Touch(secondScreenState, secondX, secondY);
+            if (secondTouch)
             {
                 touching = true;
                 touchX = secondX;
                 touchY = secondY;
             }
             if(cfg.turboA && (frame/3)%2)keys&=~(1u<<KEY_A);
+            // FREE FLIGHT: B (a fresh press) lands; otherwise B is held for the game, running, and the frames go two at
+            // a time. (Tests: SSR_TEST_FREEFLIGHT=<frame> takes off at that frame.)
+            {
+                static const int testFreeFlight = getenv("SSR_TEST_FREEFLIGHT") ? atoi(getenv("SSR_TEST_FREEFLIGHT")) : -1;
+                static int testFrames = 0; // (frames run here, a loaded state's own count aside)
+                if (testFreeFlight >= 0 && testFrames == testFreeFlight) { fprintf(stderr, "[freeflight] test take-off\n"); startFreeFlight(); }
+                // (Tests, Platinum: SSR_TEST_WEATHER=<frame>,<weather> starts that weather there, as a script's SETWEATHER
+                // does: ov5_021D5F24(fieldSystem->unk_04->unk_0C, weather).)
+                {
+                    static int wxAt = -2, wxId = 0;
+                    if (wxAt == -2) { wxAt = -1; if (const char* t = getenv("SSR_TEST_WEATHER")) sscanf(t, "%d,%d", &wxAt, &wxId); }
+                    if (wxAt >= 0 && testFrames >= wxAt && freeFlight.supported && gameCode == "CPUE")
+                    {
+                        const uint32_t fs = ffFieldSystem();
+                        const PkNdsOp ops[3] = { { PK_NDS_OP_LOAD32, { fs, 4, 0, 0 } }, { PK_NDS_OP_LOAD32, { PK_NDS_RESULT_REF + 0, 0x0C, 0, 0 } },
+                                                 { 0x021D5F25u, { PK_NDS_RESULT_REF + 1, (unsigned)wxId, 0, 0 } } };
+                        if (fs && pk_nds_call_ops(nds.get(), pk_nds_field_game(gameCode.c_str(), companionRevision), ops, 3)) { fprintf(stderr, "[weather] test: %d\n", wxId); wxAt = -1; }
+                    }
+                }
+                testFrames++;
+                // EXPLORED: the map under the player noted twice a second (flying too: the clouds clear as you reach a
+                // place), the file written every ten seconds while it changes.
+                if (freeFlight.supported && !opt.lockstep && frame % 30 == 0 && ffTrackField())
+                {
+                    int tx = 0, tz = 0;
+                    if (ffPlayerTile(tx, tz) && tx >= 0 && tz >= 0) ffExplore(ffBlockId(tx / 32, tz / 32));
+                    if (frame % 600 == 0) ffExploredSave();
+                }
+                if (freeFlight.on && ffRead32(freeFlight.addr[freeFlight.npatch - 1]) != freeFlight.patchWord[freeFlight.npatch - 1] && ffRead32(freeFlight.addr[freeFlight.npatch - 1]) != freeFlight.orig[freeFlight.npatch - 1]) stopFreeFlight(false); // (the field's overlay went)
+                if (!freeFlight.on && freeFlight.resolved && freeFlight.family >= 3 && frame % 30 == 0) pk_nds_call_gen5_hold_events(nds.get(), freeFlight.game, false);
+                if (!freeFlight.on && freeFlight.resolved && frame % 30 == 0)
+                    for (int i = 0; i < freeFlight.npatch; i++)
+                        if (ffRead32(freeFlight.addr[i]) == freeFlight.patchWord[i])
+                        {
+                            ffWrite32(freeFlight.addr[i], freeFlight.orig[i]);
+                            if (freeFlight.patchWord2[i]) ffWrite32(freeFlight.addr[i] + 4, freeFlight.orig2[i]);
+                        }
+                if (freeFlight.on)
+                {
+                    const bool b = keys & (1u << KEY_B);
+                    const u32 dpad = (1u << KEY_UP) | (1u << KEY_DOWN) | (1u << KEY_LEFT) | (1u << KEY_RIGHT);
+                    int px = 0, pz = 0;
+                    const bool havePlayer = ffPlayerTile(px, pz);
+                    if (freeFlight.landing == 0)
+                    {
+                        // Kept inside the map: a direction toward the void is not passed on.
+                        if (havePlayer)
+                        {
+                            if ((keys & (1u << KEY_UP)) && !ffInsideMap(px, pz - 1)) keys &= ~(1u << KEY_UP);
+                            if ((keys & (1u << KEY_DOWN)) && !ffInsideMap(px, pz + 1)) keys &= ~(1u << KEY_DOWN);
+                            if ((keys & (1u << KEY_LEFT)) && !ffInsideMap(px - 1, pz)) keys &= ~(1u << KEY_LEFT);
+                            if ((keys & (1u << KEY_RIGHT)) && !ffInsideMap(px + 1, pz)) keys &= ~(1u << KEY_RIGHT);
+                        }
+                        for (int k : { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT }) if (keys & (1u << k)) freeFlight.lastDir = k;
+                        if (b && !freeFlight.bWas) { freeFlight.landing = 1; freeFlight.landWait = 0; freeFlight.seekTries = 0; freeFlight.ring = 0; }
+                    }
+                    if (freeFlight.landing == 1)
+                    {
+                        // Settle on the tile, then ask the game about it and around it: the ground under, the four
+                        // beside, two further on the way it was flying. Each: its collision, its behaviour, water.
+                        keys &= ~(dpad | (1u << KEY_B));
+                        if (++freeFlight.landWait >= 14 && havePlayer)
+                        {
+                            const uint32_t fs = ffFieldSystem();
+                            int ddx = 0, ddz = 0;
+                            if (freeFlight.lastDir == KEY_UP) ddz = -1; else if (freeFlight.lastDir == KEY_DOWN) ddz = 1;
+                            else if (freeFlight.lastDir == KEY_LEFT) ddx = -1; else ddx = 1;
+                            // (First the ground under, the two tiles on the way it was flying and the four beside; if none will do,
+                            // rings further out, 8 tiles each: the 8 directions at that distance. The nearest found is glided to.)
+                            static const int kRings[] = { 0, 2, 4, 7, 10, 14, 19, 25 };
+                            int cand[8][2] = {};
+                            int n = 0;
+                            if (freeFlight.ring == 0)
+                            {
+                                const int c0[7][2] = { { 0, 0 }, { ddx, ddz }, { 2 * ddx, 2 * ddz }, { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 } };
+                                for (int i = 0; i < 7; i++) { cand[i][0] = c0[i][0]; cand[i][1] = c0[i][1]; }
+                                n = 7;
+                            }
+                            else
+                            {
+                                const int r = kRings[freeFlight.ring];
+                                static const int all[8][2] = { { 0, -1 }, { 0, 1 }, { -1, 0 }, { 1, 0 }, { -1, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 } };
+                                cand[n][0] = ddx * r; cand[n][1] = ddz * r; n++; // (the way it was flying first)
+                                for (const auto& d : all)
+                                    if (!(d[0] == ddx && d[1] == ddz) && n < 8) { cand[n][0] = d[0] * r; cand[n][1] = d[1] * r; n++; }
+                            }
+                            freeFlight.nTiles = n;
+                            PkNdsOp ops[24];
+                            if (freeFlight.family >= 3)
+                            {
+                                // Gen 5: each place's attribute (MAP_ATTR_GetAt(mapper, &pos)), the positions written to the hook's
+                                // spare ITCM: the tile's centre at the player's height.
+                                const uint32_t mo = ffMapObject(), gs = ffFieldSystem(), fm = gs ? ffRead32(gs + 0x20) : 0, mapper = ffMain(fm) ? ffRead32(fm + (freeFlight.family == 4 ? 0x50 : 0x48)) : 0;
+                                int32_t vec[24];
+                                for (int i = 0; i < n; i++)
+                                {
+                                    freeFlight.tx[i] = px + cand[i][0]; freeFlight.tz[i] = pz + cand[i][1];
+                                    vec[3 * i] = (freeFlight.tx[i] * 16 + 8) << 12; vec[3 * i + 1] = mo ? (int32_t)ffRead32(mo + 0x48) : 0; vec[3 * i + 2] = (freeFlight.tz[i] * 16 + 8) << 12;
+                                    ops[i] = { freeFlight.g5GetAt, { mapper, PK_NDS_SCRIPT_ADDR + 12u * (unsigned)i, 0, 0 } };
+                                }
+                                pk_nds_call_itcm_write(nds.get(), PK_NDS_SCRIPT_ADDR, vec, 12u * (unsigned)n);
+                                freeFlight.landJob = ffMain(mapper) ? pk_nds_call_ops_quiet(nds.get(), freeFlight.game, ops, n) : 0;
+                                n = 0;
+                            }
+                            for (int i = 0; i < n; i++)
+                            {
+                                freeFlight.tx[i] = px + cand[i][0]; freeFlight.tz[i] = pz + cand[i][1];
+                                ops[3 * i] = { freeFlight.terrColl, { fs, (unsigned)freeFlight.tx[i], (unsigned)freeFlight.tz[i], 0 } };
+                                ops[3 * i + 1] = { freeFlight.tileBeh, { fs, (unsigned)freeFlight.tx[i], (unsigned)freeFlight.tz[i], 0 } };
+                                ops[3 * i + 2] = { freeFlight.surfable, { PK_NDS_RESULT_REF + (unsigned)(3 * i + 1), 0, 0, 0 } };
+                            }
+                            if (freeFlight.family < 3) freeFlight.landJob = fs ? pk_nds_call_ops(nds.get(), freeFlight.game, ops, 3 * n) : 0;
+                            if (freeFlight.landJob) freeFlight.landing = 2;
+                            else if (freeFlight.landWait > 120) { fprintf(stderr, "[freeflight] no job: landing as it is\n"); stopFreeFlight(true); }
+                        }
+                    }
+                    else if (freeFlight.landing == 2)
+                    {
+                        keys &= ~(dpad | (1u << KEY_B));
+                        const int st = pk_nds_call_status(freeFlight.landJob);
+                        uint32_t res[PK_NDS_MAX_RESULTS] = {};
+                        if (st > 0 && pk_nds_call_results(freeFlight.landJob, res))
+                        {
+                            int pick = -1;
+                            for (int i = 0; i < freeFlight.nTiles && pick < 0 && freeFlight.family >= 3; i++)
+                            {
+                                // (Gen 5: none ~0; its flags the high half: bit 0 blocked, 0x02 / 0x04 water (a pond in White: 0x16;
+                                // ground 0x80, trees 0x81). SSR_FF_G5WATER: other water flags, for tests.)
+                                static const unsigned g5water = getenv("SSR_FF_G5WATER") ? (unsigned)strtoul(getenv("SSR_FF_G5WATER"), nullptr, 0) : 0x06u;
+                                const uint32_t a = res[i], flags = a >> 16;
+                                const bool none = a == 0xFFFFFFFFu, blocked = (flags & 1) != 0, water = (flags & g5water) != 0;
+                                fprintf(stderr, "[freeflight] ground %d,%d: attribute %08X\n", freeFlight.tx[i], freeFlight.tz[i], a);
+                                if (!blocked && !water && !none && ffInsideMap(freeFlight.tx[i], freeFlight.tz[i])) pick = i;
+                            }
+                            for (int i = 0; i < freeFlight.nTiles && pick < 0 && freeFlight.family < 3; i++)
+                            {
+                                const bool blocked = res[3 * i] != 0, water = res[3 * i + 2] != 0, none = (res[3 * i + 1] & 0xFF) == 0xFF;
+                                fprintf(stderr, "[freeflight] ground %d,%d: collision %u behaviour %02X water %u\n", freeFlight.tx[i], freeFlight.tz[i], res[3 * i], res[3 * i + 1] & 0xFF, res[3 * i + 2]);
+                                if (!blocked && !water && !none && ffInsideMap(freeFlight.tx[i], freeFlight.tz[i])) pick = i;
+                            }
+                            if (pick == 0) { stopFreeFlight(true); say("LANDED"); }
+                            else if (pick > 0) { freeFlight.landing = 3; freeFlight.targetX = freeFlight.tx[pick]; freeFlight.targetZ = freeFlight.tz[pick]; freeFlight.landWait = 0; }
+                            else if (freeFlight.ring + 1 < 8)
+                            {
+                                // Nothing near: the next ring out (asked at once, from the same spot).
+                                freeFlight.ring++; freeFlight.landing = 1; freeFlight.landWait = 14;
+                                if (freeFlight.ring == 1) say("LOOKING FOR GROUND...");
+                            }
+                            else { freeFlight.landing = 0; freeFlight.ring = 0; say("NO GROUND NEAR: FLY ON A LITTLE"); }
+                        }
+                        else if (st < 0) freeFlight.landing = 1, freeFlight.landWait = 0;
+                    }
+                    else if (freeFlight.landing == 3)
+                    {
+                        // Glide onto the spot found, then land (the collision still off until there).
+                        keys &= ~(dpad | (1u << KEY_B));
+                        if (havePlayer && px == freeFlight.targetX && pz == freeFlight.targetZ)
+                        { if (++freeFlight.landWait >= 14) { stopFreeFlight(true); say("LANDED"); } }
+                        else if (havePlayer)
+                        {
+                            if (px < freeFlight.targetX) keys |= 1u << KEY_RIGHT; else if (px > freeFlight.targetX) keys |= 1u << KEY_LEFT;
+                            else if (pz < freeFlight.targetZ) keys |= 1u << KEY_DOWN; else keys |= 1u << KEY_UP;
+                        }
+                    }
+                    if (freeFlight.landing == 4)
+                    {
+                        // No ground near: on a little, the way it was flying (or another way inside the map), then look again.
+                        keys &= ~(dpad | (1u << KEY_B));
+                        const int ks[4] = { freeFlight.seekDir, KEY_UP, KEY_RIGHT, KEY_DOWN };
+                        int dir = -1;
+                        for (int k : ks)
+                        {
+                            const int nx = px + (k == KEY_RIGHT) - (k == KEY_LEFT), nz = pz + (k == KEY_DOWN) - (k == KEY_UP);
+                            if (ffInsideMap(nx, nz)) { dir = k; break; }
+                        }
+                        if (std::abs(px - freeFlight.seekFromX) + std::abs(pz - freeFlight.seekFromZ) >= 3 || dir < 0)
+                        { freeFlight.landing = 1; freeFlight.landWait = 0; }
+                        else { keys |= (1u << dir) | (1u << KEY_B); if (speed < 2) speed = 2; freeFlight.seekDir = dir; }
+                    }
+                    // The player raised while flying, coming down on landing (MapObject.spritePosOffset.y, 0x8C); hidden under
+                    // the Pokemon flown on while one is drawn (MapObject.status's MAP_OBJ_STATUS_HIDE, 1 << 9). (Not in the
+                    // frame the flight ended in: stopFreeFlight has put the player back.)
+                    if (freeFlight.on)
+                    {
+                        const uint32_t mo = ffMapObject();
+                        if (ffMain(mo))
+                        {
+                            freeFlight.facing = (int)(freeFlight.family >= 3 ? ffRead16(mo + 0x18) : ffRead32(mo + 0x28)) & 3;
+                            // The clouds slide by a little faster than the ground (nearer the eye: 1.15 times the camera's
+                            // movement, at FullDex's zoom) and drift on the wind.
+                            {
+                                const int32_t wx = (int32_t)ffRead32(mo + (freeFlight.family >= 3 ? 0x44 : 0x70)) >> 12;
+                                const int32_t wz = (int32_t)ffRead32(mo + (freeFlight.family >= 3 ? 0x4C : 0x78)) >> 12;
+                                const int dx = wx - freeFlight.cloudPrevX, dz = wz - freeFlight.cloudPrevZ;
+                                const double z = std::max(1.0f, freeFlight.zoom);
+                                if (freeFlight.cloudPrev && std::abs(dx) <= 32 && std::abs(dz) <= 32) { freeFlight.cloudX += dx * 1.15 / z; freeFlight.cloudY += dz * 1.15 / z; }
+                                freeFlight.cloudPrevX = wx; freeFlight.cloudPrevZ = wz; freeFlight.cloudPrev = true;
+                                freeFlight.cloudX = std::fmod(freeFlight.cloudX + 0.08 + 256.0, 256.0);
+                                freeFlight.cloudY = std::fmod(freeFlight.cloudY - 0.03 + 256.0, 256.0);
+                            }
+                            freeFlight.moving = (keys & dpad) != 0;
+                            static const bool showPlayer = getenv("SSR_FF_SHOWPLAYER") != nullptr;
+                            uint32_t st = ffRead32(mo);
+                            const bool hide = freeFlight.mountSize > 0 && !showPlayer;
+                            const uint32_t hideBit = freeFlight.family >= 3 ? 4u : 1u << 9; // (Gen 5: the model's vanish bit)
+                            st = hide ? st | hideBit : st & ~hideBit;
+                            memcpy(nds->MainRAM + (mo & nds->MainRAMMask), &st, 4);
+                            if (const uint32_t fo = ffFollower()) { uint32_t fst = ffRead32(fo) | (1u << 9); memcpy(nds->MainRAM + (fo & nds->MainRAMMask), &fst, 4); }
+                        }
+                        const float want = freeFlight.landing == 0 || freeFlight.landing == 4 ? 28.0f : freeFlight.landing == 3 ? 10.0f : 0.0f;
+                        freeFlight.lift += (want - freeFlight.lift) * 0.12f;
+                        if (ffMain(mo) && freeFlight.family < 3)
+                        {
+                            const float bob = freeFlight.lift > 4 ? std::sin(frame * 0.12f) * 1.5f : 0.0f;
+                            const int32_t y = (int32_t)((freeFlight.lift + bob) * 4096.0f);
+                            memcpy(nds->MainRAM + ((mo + 0x8C) & nds->MainRAMMask), &y, 4);
+                        }
+                    }
+                    if (getenv("SSR_FF_LOG") && frame % 20 == 0)
+                    {
+                        const uint32_t fs = ffFieldSystem(), mm = fs && freeFlight.family < 3 ? ffRead32(fs + freeFlight.offMatrix) : 0;
+                        fprintf(stderr, "[freeflight] frame %u at %d,%d landing %d keys %03X matrix %dx%d up-inside %d\n", (unsigned)frame, px, pz, freeFlight.landing, (unsigned)keys,
+                                ffMain(mm) ? ffRead8(mm) : -1, ffMain(mm) ? ffRead8(mm + 1) : -1, (int)ffInsideMap(px, pz - 1));
+                    }
+                    if (freeFlight.on && freeFlight.landing == 0)
+                    {
+                        keys |= 1u << KEY_B;
+                        if (speed < 2) speed = 2;
+                    }
+                    freeFlight.bWas = b;
+                }
+            }
+            // (BLOWING INTO THE MICROPHONE: while a game listens, as the Underground's fire trap does, L and R held
+            // together blow into it. Each time it listens, a note says so.)
+            {
+                static int openFor = 0;
+                const bool lr = (keys & (1u << KEY_L)) && (keys & (1u << KEY_R));
+                FulldexMic::blow = FulldexMic::open && lr;
+                openFor = FulldexMic::open ? openFor + 1 : 0;
+                // (Every time a game starts listening, once it has listened a moment: not for the quick checks some
+                // games make as they start. Shown again every few seconds until it stops listening.)
+                if (openFor >= 90 && (openFor - 90) % 600 == 0 && !lr) say("HOLD L AND R TOGETHER TO BLOW INTO THE MICROPHONE");
+            }
             nds->SetKeyMask(~keys & 0xFFF);
             if (touching) nds->TouchScreen((u16)touchX, (u16)touchY);
             else nds->ReleaseScreen();
 
             emuSpeed = speed;
+            emuTapSlow = ffTapSlow;
             ffMusicWanted = FfMusic::Supported() && !cfg.ffMute && !opt.lockstep;
+#ifndef __ANDROID__
+            // (The copy's console made ahead, at the first frame or as FAST FORWARD SOUND is turned
+            // on, not as fast forward starts: see FfMusic::Prepare. Here the frames' thread is
+            // between frames. Not on a phone, where a second console is memory taken from the
+            // game whether fast forward is used or not.)
+            if (ffMusicWanted) ffMusic.Prepare(*nds);
+#endif
             // (No in-between frames while fast forwarding: only one frame in several is shown.)
             nds->GPU.GPU3D.InterpolationEnabled = cfg.fps60 && !opt.lockstep && speed == 1;
             if (ahead)
@@ -12175,6 +13748,7 @@ int main(int argc, char** argv)
             {
                 runFrames();
                 if (pipelined) perfEmu += emuMs;
+                ffPictureTimed = !pipelined && emuSpeed > 1;
             }
             got = emuGot;
             perfDsFrames += emuSpeed;
@@ -12207,7 +13781,19 @@ int main(int argc, char** argv)
             if(testFlyAt>=0&&menu.open&&menuPage==PAGE_FLY)
             {
                 if(!testTownsAt){testTownsAt=testFrames;fprintf(stderr,"[fly] test: %zu towns open\n",flyOpen.size());}
-                else if(testFrames>=testTownsAt+60&&testFlyTown<(int)flyOpen.size())
+                else if(testFrames>=testTownsAt+60&&testFlyTown<0)
+                {
+                    // (,-1: the FREE FLIGHT row, as chosen by hand.)
+                    // (Moved to it, as by hand: the page starts on the first town when there are towns.)
+                    int at=-1;
+                    for(int i=0;i<(int)menuIds.size();i++)if(menuIds[i]==M_FREEFLIGHT)at=i;
+                    const bool row=at>=0;
+                    fprintf(stderr,"[fly] test: FREE FLIGHT row %s (selected %d, the row %d)\n",row?"there":"missing",menu.selected,at);
+                    if(row)menu.selected=at;
+                    if(row&&startFreeFlight()){menu.open=false;swallowMenuButtons=true;}
+                    testFlyAt=-1;
+                }
+                else if(testFrames>=testTownsAt+60&&testFlyTown>=0&&testFlyTown<(int)flyOpen.size())
                 {fprintf(stderr,"[fly] test: town %d (spot %d)\n",testFlyTown,flyOpen[testFlyTown]);if(flyTo(flyOpen[testFlyTown]))menu.open=false;testFlyAt=-1;}
             }
         }
@@ -12215,9 +13801,18 @@ int main(int argc, char** argv)
         // the PAGE_ list) at that frame, counted from the run's start, for pictures of a menu.)
         {
             static int testPageAt=-2,testPage=0;static uint32_t testPageFrames=0;
-            if(testPageAt==-2){testPageAt=-1;if(const char* t=getenv("SSR_TEST_PAGE"))sscanf(t,"%d,%d",&testPageAt,&testPage);if(const char* t=getenv("SSR_TEST_SPECIES"))companionSpecies=std::max(1,atoi(t));}
+            if(testPageAt==-2){testPageAt=-1;if(const char* t=getenv("SSR_TEST_PAGE"))sscanf(t,"%d,%d",&testPageAt,&testPage);if(const char* t=getenv("SSR_TEST_SPECIES"))companionSpecies=std::max(1,atoi(t));
+                // (SSR_TEST_ITEM=<item>: ITEM's; SSR_TEST_REF=<kind>,<id>: a reference entry's; SSR_TEST_QUERY=<text>:
+                // SEARCH REFERENCE's search; SSR_TEST_ROW=<text>: the row after the first whose label has that
+                // text chosen, so the page shows it.)
+                if(const char* t=getenv("SSR_TEST_ITEM"))companionItem=std::max(1,atoi(t));
+                if(const char* t=getenv("SSR_TEST_REF"))sscanf(t,"%d,%d",&companionReferenceKind,&companionReferenceId);
+                if(const char* t=getenv("SSR_TEST_QUERY"))companionQuery=t;if(const char* t=getenv("SSR_TEST_DEXQUERY"))companionDexQuery=t;}
             if(testPageAt>=0&&++testPageFrames==(uint32_t)testPageAt&&testPage>=0&&testPage<PAGE_COUNT)
             {readCompanion(true);menu.open=true;goPage(testPage,-1);fprintf(stderr,"[test] page %d at frame %u\n",testPage,frame);testPageAt=-1;
+                if(const char* r=getenv("SSR_TEST_ROW"))
+                    for(size_t i=0;i<menu.items.size();i++)if([&]{std::string a=menu.items[i].label,b=r;for(char& ch:a)ch=(char)std::toupper((unsigned char)ch);for(char& ch:b)ch=(char)std::toupper((unsigned char)ch);return a.find(b)!=std::string::npos;}())
+                    {menu.selected=(int)std::min(menu.items.size()-1,i+(menu.items[i].kind==Menu::K_SECTION?1:0));break;}
                 // (SSR_TEST_GUIDE=1: the GUIDE's NEXT BOSS page, its answer shown, for pictures.)
                 if(const char* g=getenv("SSR_TEST_GUIDE")){const bool here=!strncmp(g,"here",4);const bool shown=strchr(g,'1')!=nullptr;if(here)companionHereShown=shown;else companionNextBossShown=shown;goPage(PAGE_CGUIDE,here?M_CGUIDE_HERE:M_CGUIDE_NEXT);
                     if(const char* s=getenv("SSR_TEST_GUIDE_SCROLL")){const int n=atoi(s);if(menu.selected>=0&&menu.selected<(int)menu.items.size()){const MenuItem& it=menu.items[menu.selected];if(it.preview==Menu::P_CGUIDE&&it.choice>=0&&it.choice<(int)menu.companion.guide.size())menu.companion.guide[it.choice].scroll=std::max(0,n);}}}}
@@ -12459,7 +14054,7 @@ int main(int argc, char** argv)
         // (HYBRID: a screen played on the touch screen shows it large, as the Pokeathlon does.)
         if (!merged && focus.mode == 0 && touchLargeNow) layout.swapped = true;
         effectiveLayout.swapped = layout.swapped;
-        LayoutRects(effectiveLayout, outW, outH, rects);
+        placeScreens();
         // (Where the top screen is, until the menu opens: 3D RESOLUTION's preview sets a part of
         // the picture beside the same part of the DS's own.)
         if (!menu.open)
@@ -12739,7 +14334,8 @@ int main(int argc, char** argv)
         // have time to arrive; clearing it here creates a hole in playback. A battle has its own
         // music: when one starts or ends, what waits is dropped so that track starts with the
         // battle instead of waiting behind whatever was playing before it.
-        const bool audioFastForward = speed > 1;
+        // (Through a direction's quarter second at normal speed, ffTapSlow, the copy's song plays on.)
+        const bool audioFastForward = speed > 1 || (ffTapSlow && emuMusicOn);
         if (audioFastForward != audioWasFastForward)
         {
             // The fast-forward backlog and live audio are different timelines. Discard
@@ -12793,7 +14389,7 @@ int main(int argc, char** argv)
             }
         }
 
-        const bool steadyMusic = speed > 1 && emuMusicGot > 0;
+        const bool steadyMusic = (speed > 1 || ffTapSlow) && emuMusicOn;
         if (steadyMusic)
         {
             // (The song at its own speed, from the copy that only plays it: nothing waits.)
@@ -12828,12 +14424,17 @@ int main(int argc, char** argv)
                 if (dt < 0.25) audioSlow += (std::min(dt / frameTime, 4.0) - audioSlow) * 0.03;
             }
             audioTick = t;
-            const double slowdown = speed == 1 || steadyMusic ? AudioQueueSlowdown(audioSlow, queued) : 1.0;
+            // (The copy's song keeps to the clock itself, runFrames: only the queue steers it.)
+            const double slowdown = steadyMusic ? AudioQueueSlowdown(1.0, queued) : speed == 1 ? AudioQueueSlowdown(audioSlow, queued) : 1.0;
             audioOut.clear();
             audioStretch.Process(audioBuf.data(), got, slowdown, audioOut);
+            AudioCatchUp(audioOut, queued);
             // VOLUME: scaled here, after the game's own mixing (silence at OFF, still queued, so
             // the timing the queue gives stays the same).
-            if (cfg.ffMute && speed > 1)
+            // (FAST FORWARD SOUND off: silent also through a direction's quarter second at normal
+            // speed, ffTapSlow. Heard there, every move of the stick or the d-pad through a menu
+            // or a battle's moves and items played a burst of the game's sound.)
+            if (cfg.ffMute && (speed > 1 || ffTapSlow))
                 std::fill(audioOut.begin(), audioOut.end(), (int16_t)0); // (FAST FORWARD SOUND off)
             else if (cfg.volume < 100)
                 for (int16_t& v : audioOut) v = (int16_t)(v * cfg.volume / 100);
@@ -12901,6 +14502,11 @@ int main(int argc, char** argv)
         sceneMark(2);
         // Overlay: touch cursor, status message, pause menu.
         bool overlayUsed = false;
+        bool cloudUsed = false; // (Free Flight's clouds this frame: cloudLayer, cloudW x cloudH, over cloudDst)
+        int cloudW = 0, cloudH = 0;
+        SDL_FRect cloudDst {};
+        static std::vector<uint32_t> cloudLayer;
+        float ffShA = 0, ffShX = 0, ffShY = 0, ffShW = 1, ffShH = 1; // (the shadow under it, in top-screen pixels)
         bool liveUsed = false;
         // The pause menu, nothing in it moving, drawn again only when something may have changed:
         // any input, its page or row, the frosted picture behind it, and twice a second for what
@@ -12978,8 +14584,8 @@ int main(int argc, char** argv)
             }
         }
 #endif
-        // SoulSilver and HeartGold: the Running Shoes button beside the X menu (see shoesPix),
-        // left of the menu's panel at its foot, its button named under it.
+        // SoulSilver and HeartGold: the Running Shoes button with the X menu (see shoesPix), a bar
+        // as wide as the menu's panel under it, its button named under it.
         shoesRect[2] = 0;
         if (merged && shoesSeen && !paused && !strcmp(scene.name, "start-menu") && scene.items.size() >= 2)
         {
@@ -12989,28 +14595,79 @@ int main(int argc, char** argv)
                 if (e.screen == 1 && e.sw * e.sh > pp->sw * pp->sh) pp = &e;
             const Element& panel = *pp;
             const float sc = panel.scale;
-            const float w = SHOES_W * sc, h = SHOES_H * sc;
-            const float x = panel.dx - w - 6, y = panel.dy + panel.sh * sc - h - 14;
+            // The bar: the button's face (rows 2-39 of its picture, inside the game's grey outline)
+            // with square corners, as wide as the panel, the shoes in its middle and the panel's
+            // outline round it. The face has a border three pixels deep (orange round the grey
+            // face while running is off; on, its inner two are the face's own orange): the top
+            // and bottom ones from column 8, the ends from the left end's columns 4-6 (the
+            // picture's right end is past the touch screen's edge), meeting square in the
+            // corners; inside them the face as column 8 has it, row by row.
+            const int bw = panel.sw, bh = SHOES_H - 4;
+            static std::vector<uint32_t> bar;
+            bar.assign((size_t)bw * bh, 0);
+            for (int r = 0; r < bh; r++)
+                for (int c = 0; c < bw; c++)
+                {
+                    const int dx = std::min(c, bw - 1 - c), dy = std::min(r, bh - 1 - r);
+                    const int sxy = dy < 3 && dy <= dx ? (r < bh / 2 ? 2 + dy : SHOES_H - 3 - dy) * SHOES_W + 8
+                        : dx < 3 ? (2 + r) * SHOES_W + 4 + dx : (2 + r) * SHOES_W + 8;
+                    bar[(size_t)r * bw + c] = shoesPix[sxy];
+                }
+            int sx0 = SHOES_W, sx1 = -1;
+            for (int y = 3; y < SHOES_H - 3; y++)
+                for (int x = 8; x < SHOES_W - 5; x++)
+                    if (shoesPix[y * SHOES_W + x] != shoesPix[y * SHOES_W + 8]) { sx0 = std::min(sx0, x); sx1 = std::max(sx1, x); }
+            if (sx1 >= sx0)
+            {
+                const int at = (bw - (sx1 - sx0 + 1)) / 2 - sx0;
+                for (int y = 3; y < SHOES_H - 3; y++)
+                    for (int x = sx0; x <= sx1; x++)
+                        if (shoesPix[y * SHOES_W + x] != shoesPix[y * SHOES_W + 8])
+                            bar[(size_t)(y - 2) * bw + x + at] = shoesPix[y * SHOES_W + x];
+            }
+            // While running is off the game greys the face but leaves its border orange; here the
+            // bar is all grey then: each of the border's oranges (the face's own while running is
+            // on) the grey the face has in its place, as the bar looks while on but grey.
+            if (!shoesOn)
+            {
+                const uint32_t top = shoesPix[10 * SHOES_W + 8], band = shoesPix[21 * SHOES_W + 8], low = shoesPix[30 * SHOES_W + 8];
+                for (uint32_t& v : bar)
+                {
+                    const uint32_t c = v & 0xFFFFFF;
+                    if (c == 0xBA6910) v = low;
+                    else if (c == 0xEBAA59) v = top;
+                    else if (c == 0xD38A30) v = band;
+                }
+            }
+            const float w = bw * sc, h = bh * sc;
+            const float x = panel.dx, y = panel.dy + panel.sh * sc + SHOES_GAP;
             shoesRect[0] = x; shoesRect[1] = y; shoesRect[2] = w; shoesRect[3] = h;
+            // In pixels its left edge is the panel's, and it runs on to the view's edge when the
+            // panel does (whatever the rounding); the outline as thick as the panel's, none past
+            // the view's edge.
+            int vx0, vx1;
+            MergedViewColumns(outW, outH, vx0, vx1);
             const int ox = (int)(view.originX + x * view.unit), oy = (int)(view.originY + y * view.unit);
-            const int ow = (int)(w * view.unit), oh = (int)(h * view.unit);
+            int oe = (int)(view.originX + (x + w) * view.unit + 0.5f);
+            if (oe >= vx1 - 2) oe = vx1;
+            const int ow = oe - ox, oh = (int)(h * view.unit + 0.5f);
+            const int t = std::max(1, (int)(view.unit * 6 / 8.0f + 0.5f));
+            canvas.Fill(ox - t, oy - t, std::min(ow + 2 * t, vx1 - (ox - t)), oh + 2 * t, 0xFF282830u);
+            const float k = sc * view.unit;
             for (int py = 0; py < oh; py++)
             {
-                const int sy = std::min(SHOES_H - 1, py * SHOES_H / std::max(1, oh));
+                const int sy = std::min(bh - 1, (int)(py / k));
                 for (int px = 0; px < ow; px++)
-                {
-                    const int sx = std::min(SHOES_W - 1, px * SHOES_W / std::max(1, ow));
-                    const uint32_t c = shoesPix[sy * SHOES_W + sx];
-                    if (c >> 24) canvas.Fill(ox + px, oy + py, 1, 1, c);
-                }
+                    canvas.Fill(ox + px, oy + py, 1, 1, bar[(size_t)sy * bw + std::min(bw - 1, (int)(px / k))] | 0xFF000000u);
             }
             const int tsc = std::max(1, (int)(outH * UiScale() / 360));
             const std::string label = std::string(pads.Empty() ? Controls::KeyName(cfg.controls.Key(Controls::Y))
                 : Controls::InputName(cfg.controls.Pad(Controls::Y, cfg.byLabel), Controls::StyleOf(pads.Current())))
                 + ": RUN " + (shoesOn ? "ON" : "OFF");
             const int tw = Canvas::TextWidth(label, tsc);
-            canvas.Fill(ox + (ow - tw) / 2 - 3 * tsc, oy + oh + 2 * tsc, tw + 6 * tsc, 11 * tsc, 0xC0000000);
-            canvas.Text(ox + (ow - tw) / 2, oy + oh + 4 * tsc, label, tsc, 0xFFFFFFFF);
+            const int lx = ox + (int)(w * view.unit / 2) - tw / 2;
+            canvas.Fill(lx - 3 * tsc, oy + oh + t + 2 * tsc, tw + 6 * tsc, 11 * tsc, 0xC0000000);
+            canvas.Text(lx, oy + oh + t + 4 * tsc, label, tsc, 0xFFFFFFFF);
             overlayUsed = true;
         }
         // Platinum's Pokedex list: name the face buttons on SEARCH, SWITCH and CHECK, as the
@@ -13072,6 +14729,7 @@ int main(int argc, char** argv)
             std::string hint = "A: USE   B: CLOSE";
             if (fdNav.sel == FdNav::COUNT) hint = std::string("A: ") + UiLang::F("{0} ON SCREEN", { UiLang::Tr(cfg.encountersShown ? "HIDE" : "SHOW") }) + "   X: SET TO 0   B: CLOSE";
             else if (fdNav.sel == FdNav::RESET) hint = "A TWICE: RESET THE GAME   B: CLOSE";
+            else if (fdNav.sel == FdNav::REPEL && fdNav.repelAsk) hint = "REPEL WORE OFF   A: USE ANOTHER   B: CLOSE";
             static Canvas navCache;
             static std::string navKey;
             static int navBox[4] = {}, navDraws = 0, navFrames = 0;
@@ -13120,6 +14778,266 @@ int main(int argc, char** argv)
         else if (cfg.encountersShown && !menu.open)
         {
             FdNav::DrawCount(canvas, outW, outH, fdNav.count, touchPadUsed && touchPad.visible ? (int)(outH * 0.135f) : 0);
+            overlayUsed = true;
+        }
+        // FREE FLIGHT's clouds, as the GBA games': a sheet of soft white puffs between the Pokemon flown on and the ground,
+        // seen through (at most 70%), as thick as it is high (thinning out on landing). A 128 x 128 map of round puffs in
+        // clusters, flatter at the bottom, each texel 2 x 2 of the top screen's pixels, wrapped; a white core, a thinner rim,
+        // a bluer underside where the cloud thins below. Over the ground and the shadow, under the Pokemon.
+        static std::vector<uint8_t> cloudMap;
+        auto drawFlightClouds = [&](const MergedView& v) {
+            const float strength = std::clamp(freeFlight.lift / 28.0f, 0.0f, 1.0f);
+            if (strength <= 0.01f || v.unit <= 0) return;
+            constexpr int N = 128;
+            if (cloudMap.empty())
+            {
+                cloudMap.assign(N * N, 0);
+                uint32_t seed = 0x9E3779B9u;
+                auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0; };
+                for (int c = 0; c < 7; c++)
+                {
+                    const double cx = rnd() * N, cy = rnd() * N;
+                    const int puffs = 4 + (int)(rnd() * 4);
+                    const double big = 7 + rnd() * 4;
+                    for (int p = 0; p < puffs; p++)
+                    {
+                        const double r = p == 0 ? big : big * (0.45 + rnd() * 0.35);
+                        const double a = rnd() * 6.2832, d = p == 0 ? 0 : big * (0.55 + rnd() * 0.5);
+                        const double px = cx + std::cos(a) * d * 1.4, py = cy + std::sin(a) * d * 0.55 - (p == 0 ? 0 : r * 0.2);
+                        for (int y = (int)(py - r) - 1; y <= (int)(py + r) + 1; y++)
+                            for (int x = (int)(px - r) - 1; x <= (int)(px + r) + 1; x++)
+                            {
+                                const double dx = (x - px) / r, dy = (y - py) / r;
+                                if (dy > 0.55) continue; // (flat bottoms)
+                                const double q = 1 - (dx * dx + dy * dy);
+                                if (q <= 0) continue;
+                                const int val = std::min(255, (int)(std::sqrt(q) * 255 * 1.6));
+                                uint8_t& m = cloudMap[(size_t)((y & (N - 1)) * N + (x & (N - 1)))];
+                                if (val > m) m = (uint8_t)val;
+                            }
+                    }
+                }
+            }
+            auto at = [&](int px, int py) {
+                const int x = px & (N * 2 - 1), y = py & (N * 2 - 1);
+                const int x0 = x >> 1, y0 = y >> 1, x1 = (x0 + 1) & (N - 1), y1 = (y0 + 1) & (N - 1);
+                const int a = cloudMap[(size_t)(y0 * N + x0)], b = cloudMap[(size_t)(y0 * N + x1)];
+                const int c = cloudMap[(size_t)(y1 * N + x0)], d = cloudMap[(size_t)(y1 * N + x1)];
+                const int top = (x & 1) ? (a + b) >> 1 : a, bottom = (x & 1) ? (c + d) >> 1 : c;
+                return (y & 1) ? (top + bottom) >> 1 : top;
+            };
+            const int core = (int)(strength * 0.7f * 255), rim = core * 5 / 9;
+            const int ox = (int)std::floor(freeFlight.cloudX), oy = (int)std::floor(freeFlight.cloudY);
+            // EXPLORED: where each top-screen pixel is in the world (the player at (128, 106) of the top screen, zoomed out
+            // about its middle, 16 of its pixels a tile at the game's own camera), its block of the map matrix, and the
+            // blocks not yet stood on (and the void past the edges) under thick cloud, eased from block to block.
+            const float zz = std::max(1.0f, freeFlight.zoom);
+            const float ancX = 128.0f, ancY = 96 + 10 / zz;
+            double wx0 = 0, wz0 = 0;
+            bool fogOn = false;
+            int fogBX = 0, fogBZ = 0;
+            float fogGrid[9][9] = {}, voidGrid[9][9] = {};
+            {
+                const uint32_t mo = ffMapObject();
+                if (mo)
+                {
+                    wx0 = (double)(int32_t)ffRead32(mo + (freeFlight.family >= 3 ? 0x44 : 0x70)) / 4096.0;
+                    wz0 = (double)(int32_t)ffRead32(mo + (freeFlight.family >= 3 ? 0x4C : 0x78)) / 4096.0;
+                    fogBX = (int)std::floor(wx0 / 512) - 4; fogBZ = (int)std::floor(wz0 / 512) - 4;
+                    for (int j = 0; j < 9; j++)
+                        for (int i = 0; i < 9; i++)
+                        {
+                            const int id = ffBlockId(fogBX + i, fogBZ + j);
+                            if (id == -2) { fogOn = false; goto noFog; }
+                            fogGrid[j][i] = id == -1 || !ffExplored(id) ? 1.0f : 0.0f;
+                            voidGrid[j][i] = id == -1 ? 1.0f : 0.0f;
+                        }
+                    fogOn = true;
+                }
+            }
+            noFog:
+            auto fogAt = [&](int gx, int gy, const float (*grid)[9] = nullptr) {
+                if (!grid) grid = fogGrid;
+                if (!fogOn) return 0.0f;
+                const double wx = wx0 + (gx - ancX) * zz, wz = wz0 + (gy - ancY) * zz;
+                const double fx = wx / 512 - 0.5 - fogBX, fz = wz / 512 - 0.5 - fogBZ;
+                const int i0 = (int)std::floor(fx), j0 = (int)std::floor(fz);
+                if (i0 < 0 || j0 < 0 || i0 > 7 || j0 > 7) return 1.0f;
+                const float tx = (float)(fx - i0), tz = (float)(fz - j0);
+                auto sm = [](float t) { t = std::clamp((t - 0.2f) * 1.6667f, 0.0f, 1.0f); return t * t * (3 - 2 * t); }; // (from 0.3 of a block either side of its edge: soft)
+                const float a = grid[j0][i0] + (grid[j0][i0 + 1] - grid[j0][i0]) * sm(tx);
+                const float b = grid[j0 + 1][i0] + (grid[j0 + 1][i0 + 1] - grid[j0 + 1][i0]) * sm(tx);
+                return a + (b - a) * sm(tz);
+            };
+            // (The GBA games' FogNoise: three octaves of value noise, 40, 17 and 7 pixels.)
+            auto fogNoise = [](int x, int y) {
+                auto h = [](int a, int b) { uint32_t v = (uint32_t)a * 374761393u + (uint32_t)b * 668265263u; v = (v ^ (v >> 13)) * 1274126177u; return (float)((v ^ (v >> 16)) & 1023) / 1023.0f; };
+                auto vn = [&](int px, int py, int sc) {
+                    const int gx = (px >= 0 ? px : px - sc + 1) / sc, gy = (py >= 0 ? py : py - sc + 1) / sc;
+                    const float fx = (float)(px - gx * sc) / sc, fy = (float)(py - gy * sc) / sc;
+                    const float sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+                    const float a = h(gx, gy), b = h(gx + 1, gy), c = h(gx, gy + 1), d = h(gx + 1, gy + 1);
+                    return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy;
+                };
+                return 0.55f * vn(x, y, 40) + 0.3f * vn(x + 1000, y + 500, 17) + 0.15f * vn(x - 300, y + 900, 7);
+            };
+            // (Worked out a top-screen pixel at a time into a layer of their own, the size of the DS's top screen (wider in
+            // widescreen), that the graphics card stretches smoothly over it: far less to work out and to send than the
+            // full-size overlay. The thick cloud's slope and noise are worked out every 4th pixel and eased between.)
+            const int yA = std::max(0, v.originY > 0 ? (int)v.originY : 0), yB = std::min(outH, (int)(v.originY + 192 * v.unit));
+            if (yB <= yA) return;
+            const int gxA = (int)std::floor((0 - v.originX) / v.unit), gxB = (int)std::ceil((outW - v.originX) / v.unit);
+            const int gyA = std::max(0, (int)std::floor((yA - v.originY) / v.unit)), gyB = std::min(192, (int)std::ceil((yB - v.originY) / v.unit));
+            const int LW = gxB - gxA, LH = gyB - gyA;
+            if (LW <= 0 || LH <= 0 || LW > 4096) return;
+            cloudLayer.assign((size_t)LW * LH, 0x00EEF2FAu); // (see-through but cloud-coloured: no dark fringe when stretched)
+            constexpr int G = 4;
+            const int GW = LW / G + 2, GH = LH / G + 2;
+            static std::vector<float> gK, gN, gL;
+            gK.assign((size_t)GW * GH, 0.0f);
+            gN.assign((size_t)GW * GH, 0.5f);
+            gL.assign((size_t)GW * GH, 1.0f);
+            if (fogOn)
+                for (int j = 0; j < GH; j++)
+                    for (int i = 0; i < GW; i++)
+                    {
+                        const int gx = gxA + i * G, gy = gyA + j * G;
+                        const size_t q = (size_t)j * GW + i;
+                        // (Past the map's edges a little sooner, so the seam where the void starts stays under it.)
+                        gK[q] = std::max(fogAt(gx, gy), std::min(1.0f, fogAt(gx, gy, voidGrid) * 2.6f));
+                        // (Its noise as large on screen as the GBA games' looks: in 0.3 of a world pixel.)
+                        const int wx = (int)std::floor((wx0 + (gx - ancX) * zz) * 0.3), wz = (int)std::floor((wz0 + (gy - ancY) * zz) * 0.3);
+                        const float nz = fogNoise(wx, wz);
+                        gN[q] = nz;
+                        gL[q] = std::clamp(0.97f + (nz - fogNoise(wx + 3, wz + 4)) * 0.9f, 0.9f, 1.04f);
+                    }
+            for (int ly = 0; ly < LH; ly++)
+            {
+                const int gy = gyA + ly, j = ly / G;
+                const float tz = (float)(ly % G) / G;
+                uint32_t* out = &cloudLayer[(size_t)ly * LW];
+                for (int lx = 0; lx < LW; lx++)
+                {
+                    const int gx = gxA + lx, i = lx / G;
+                    const float tx = (float)(lx % G) / G;
+                    auto ease = [&](const std::vector<float>& g) {
+                        const float* p = &g[(size_t)j * GW + i];
+                        const float a = p[0] + (p[1] - p[0]) * tx, b = p[GW] + (p[GW + 1] - p[GW]) * tx;
+                        return a + (b - a) * tz;
+                    };
+                    const int m = at(gx + ox, gy + oy);
+                    // The GBA games' cloud over the unexplored (and the void past the edges): soft white, as solid as they
+                    // make it, its edge a row of billows (the slope pushed in and out by fractal noise fixed to the world),
+                    // lit a little from the top left, a cool grey in the hollows.
+                    const float k = fogOn ? ease(gK) : 0.0f;
+                    float fa = 0;
+                    uint32_t fc = 0;
+                    if (k > 0.02f)
+                    {
+                        const float nz = ease(gN);
+                        const float t = std::clamp((k + (nz - 0.5f) * 0.8f - 0.12f) / 0.6f, 0.0f, 1.0f); // (a wide, soft slope)
+                        fa = 0.97f * t * t * (3 - 2 * t);
+                        const float lit = ease(gL);
+                        fc = (uint32_t)std::min(255.0f, 236 * lit) << 16 | (uint32_t)std::min(255.0f, 241 * lit) << 8 | (uint32_t)std::min(255.0f, 250 * lit);
+                    }
+                    // (The thin clouds fade in with their density: soft edges, no steps.)
+                    const float mt = std::clamp((m - 20) / 150.0f, 0.0f, 1.0f);
+                    const int thin = (int)(core * mt * mt * (3 - 2 * mt));
+                    uint32_t col = 0;
+                    if (thin <= 2 && fa <= 0.01f) col = 0;
+                    else if (fa > 0.01f && (thin <= 2 || fa >= 0.6f))
+                        col = ((uint32_t)(strength * 255 * fa) << 24) | fc;
+                    else
+                    {
+                        const bool under = at(gx + ox, gy + oy + 3) < m - 30; // (the cloud thins below: its shaded side)
+                        const int al = std::max(thin, (int)(strength * 255 * fa));
+                        col = ((uint32_t)al << 24) | (under ? 0xDCE5F3u : 0xF8FAFFu);
+                    }
+                    // (The shadow of the Pokemon flown on, on the ground under the clouds.)
+                    uint32_t base = 0;
+                    if (ffShA > 0)
+                    {
+                        const float dx = (gx + 0.5f - ffShX) / ffShW, dy = (gy + 0.5f - ffShY) / ffShH, d = dx * dx + dy * dy;
+                        if (d < 1) base = (uint32_t)(ffShA * (1 - d)) << 24;
+                    }
+                    if (base) out[lx] = (col >> 24) ? Glass::Over(base, col) : base;
+                    else if (col >> 24) out[lx] = col;
+                }
+            }
+            cloudUsed = true;
+            cloudW = LW;
+            cloudH = LH;
+            cloudDst = { v.originX + gxA * v.unit, v.originY + gyA * v.unit, LW * v.unit, LH * v.unit };
+        };
+        if (freeFlight.on && freeFlight.mountSize <= 0 && effectiveLayout.mode == LayoutMode::Merged && !menu.open)
+            drawFlightClouds(MergedMakeView(outW, outH));
+        // FREE FLIGHT: the Pokemon flown on, where the player is (the camera keeps the player in the same place on the
+        // top screen: SSR_FF_ANCHOR=x,y moves where it is drawn, in the top screen's pixels), its shadow on the ground.
+        if (freeFlight.on && freeFlight.mountSize > 0 && effectiveLayout.mode == LayoutMode::Merged && !menu.open)
+        {
+            static float ax = 128, ay = 106;
+            static const bool anchorSet = [] { if (const char* a = getenv("SSR_FF_ANCHOR")) sscanf(a, "%f,%f", &ax, &ay); return true; }();
+            (void)anchorSet;
+            const MergedView v = MergedMakeView(outW, outH);
+            const float z = std::max(1.0f, freeFlight.zoom);
+            const float gx = 128 + (ax - 128) / z, gy = 96 + (ay - 96) / z; // (the ground under the player, zoomed out about the middle)
+            const float lift = freeFlight.lift * 0.9f / z;
+            const int S = freeFlight.mountSize;
+            // (Output pixels a sprite pixel: a small one drawn larger, more so with the player on its back.)
+            const float px = v.unit / z * (S == 64 ? 1.0f : freeFlight.riderOk ? 1.6f : 1.25f);
+            // Shadow: a soft dark ellipse, on the clouds' layer (under them).
+            ffShA = 110 * std::min(1.0f, freeFlight.lift / 12);
+            ffShX = gx;
+            ffShY = gy;
+            ffShW = 18.0f / z;
+            ffShH = 7.0f / z;
+            drawFlightClouds(v);
+            ffShA = 0;
+            // The sprite: S, N, W (E is W turned over); its second frame every 8 frames while it moves, and a beat of
+            // its wings even when it hovers.
+            int k = freeFlight.facing == 0 ? 2 : freeFlight.facing == 1 ? 0 : 4;
+            const bool flip = freeFlight.facing == 3;
+            if ((frame / (freeFlight.moving ? 6 : 12)) & 1) k++;
+            const std::vector<uint32_t>& img = freeFlight.mount[k];
+            const float w = S * px;
+            const float left = v.originX + gx * v.unit - w / 2, top = v.originY + (gy - lift) * v.unit - w * (S == 64 ? 0.78f : 0.85f);
+            const int x0 = (int)left, y0 = (int)top, x1 = (int)(left + w), y1 = (int)(top + w);
+            for (int y = std::max(0, y0); y < std::min(outH, y1); y++)
+            {
+                const int sy = std::clamp((int)((y - top) / px), 0, S - 1);
+                for (int x = std::max(0, x0); x < std::min(outW, x1); x++)
+                {
+                    int sx = std::clamp((int)((x - left) / px), 0, S - 1);
+                    if (flip) sx = S - 1 - sx;
+                    const uint32_t c = img[(size_t)sy * S + sx];
+                    if (c >> 24) canvas.px[(size_t)y * canvas.w + x] = c;
+                }
+            }
+            Glass::Mark(canvas, std::max(0, x0), std::max(0, y0), std::min(outW, x1), std::min(outH, y1));
+            // The player on its back, sitting as the game draws them surfing (N, S, W, E), at the game's own scale, the
+            // seat a little above the Pokemon's middle (SSR_FF_SEAT=<fraction of its height>), bobbing with it.
+            if (freeFlight.riderOk)
+            {
+                static float seat = 0.47f;
+                static const bool seatSet = [] { if (const char* a = getenv("SSR_FF_SEAT")) seat = (float)atof(a); return true; }();
+                (void)seatSet;
+                const int rk = freeFlight.facing == 0 ? 0 : freeFlight.facing == 1 ? 1 : freeFlight.facing == 2 ? 2 : 3;
+                const std::vector<uint32_t>& ri = freeFlight.rider[rk];
+                const float rp = v.unit / z, rw = 32 * rp;
+                const float rl = left + w / 2 - rw / 2, rt = top + w * seat - rw * 0.8f;
+                const int rx0 = (int)rl, ry0 = (int)rt, rx1 = (int)(rl + rw), ry1 = (int)(rt + rw);
+                for (int y = std::max(0, ry0); y < std::min(outH, ry1); y++)
+                {
+                    const int sy = std::clamp((int)((y - rt) / rp), 0, 31);
+                    for (int x = std::max(0, rx0); x < std::min(outW, rx1); x++)
+                    {
+                        const int sx = std::clamp((int)((x - rl) / rp), 0, 31);
+                        const uint32_t c = ri[(size_t)sy * 32 + sx];
+                        if (c >> 24) canvas.px[(size_t)y * canvas.w + x] = c;
+                    }
+                }
+                Glass::Mark(canvas, std::max(0, rx0), std::max(0, ry0), std::min(outW, rx1), std::min(outH, ry1));
+            }
             overlayUsed = true;
         }
         if (frame < toastUntil)
@@ -13527,7 +15445,7 @@ int main(int argc, char** argv)
             std::string hint = touchPadUsed && touchPad.visible ? "TAP: CHOOSE   OUTSIDE: BACK"
                                : btn(Controls::A) + ": SELECT   " + btn(Controls::B) + ": BACK";
             const int selId = menu.selected >= 0 && menu.selected < (int)menuIds.size() ? menuIds[menu.selected] : -1;
-            static const char* pageTitle[] = { "", "KEYS AND BUTTONS", "DISPLAY", "GRAPHICS", "CONTROLS", "CHEATS", "RETROACHIEVEMENTS", "SOUND", "ACHIEVEMENTS", "ACHIEVEMENT", "SEARCH CHEATS", "CHEAT DETAILS", "DATABASE INFO", "SAVE BACKUPS", "RESTORE SAVE", "LOAD STATE", "TYPE MATCHUPS", "COMPANION", "PARTY", "POKEMON", "BAG", "POKEDEX", "POKEDEX ENTRY", "LOCATION", "PLAYBACK", "STATE SLOTS", "STATE SLOT", "BATTLE INFO", "GUIDE", "GUIDE HINT", "NUZLOCKE TRACKER", "RESET TRACKER", "QUICK ACTIONS", "OPTIONAL FEATURES", "ITEM DETAILS", "SEARCH REFERENCE", "SEARCH REFERENCE", "REFERENCE ENTRY", "REFERENCE MAP", "ENCOUNTERS HERE" , "SAVE", "LOAD", "CHEATS", "SETTINGS", "QUIT GAME", "QUIT GAME", "REPLACE SLOT", "FLY" };
+            static const char* pageTitle[] = { "", "KEYS AND BUTTONS", "DISPLAY", "GRAPHICS", "CONTROLS", "CHEATS", "RETROACHIEVEMENTS", "SOUND", "ACHIEVEMENTS", "ACHIEVEMENT", "SEARCH CHEATS", "CHEAT DETAILS", "DATABASE INFO", "SAVE BACKUPS", "RESTORE SAVE", "LOAD STATE", "TYPE MATCHUPS", "COMPANION", "PARTY", "POKEMON", "BAG", "POKEDEX", "POKEDEX ENTRY", "LOCATION", "PLAYBACK", "STATE SLOTS", "STATE SLOT", "BATTLE INFO", "GUIDE", "GUIDE HINT", "NUZLOCKE TRACKER", "RESET TRACKER", "QUICK ACTIONS", "OPTIONAL FEATURES", "ITEM DETAILS", "SEARCH REFERENCE", "SEARCH REFERENCE", "REFERENCE ENTRY", "REFERENCE MAP", "ENCOUNTERS HERE" , "SAVE", "LOAD", "CHEATS", "SETTINGS", "QUIT GAME", "QUIT GAME", "REPLACE SLOT", "FLY", "REPORT A BUG" };
             static_assert(sizeof(pageTitle)/sizeof(pageTitle[0])==PAGE_COUNT,"Every menu page needs a title");
             if (menuPage == PAGE_KEYS)
             {
@@ -13618,6 +15536,7 @@ int main(int argc, char** argv)
             if (selId >= M_CFOLDER0 && selId - M_CFOLDER0 < (int)cheats.folders.size())
                 note = cheats.folders[selId - M_CFOLDER0].note;
             std::string title = pageTitle[menuPage];
+            if (menuPage == PAGE_RSEARCH && rsearchQuery == &companionDexQuery) title = "SEARCH POKEDEX";
             if (menuPage == PAGE_CHEATS && cheatWhere == -3) title = "ON NOW";
             else if (menuPage == PAGE_CHEATS && cheatWhere >= 0 && cheatWhere < (int)cheats.folders.size())
                 title = Cheats::Fit(cheats.folders[cheatWhere].name, 36);
@@ -13649,7 +15568,7 @@ int main(int argc, char** argv)
             }
             if(menuPage == PAGE_CSEARCH || menuPage == PAGE_RSEARCH)
             {
-                const auto& query=menuPage==PAGE_RSEARCH?companionQuery:cheatQuery;
+                const auto& query=menuPage == PAGE_RSEARCH ? *rsearchQuery : cheatQuery;
                 note=UiLang::Tr("FIND: ")+(query.empty() ? UiLang::Tr("ALL ENTRIES") : query);
                 hint="A: TYPE THE KEY   B: BACK";
             }
@@ -13681,6 +15600,13 @@ int main(int argc, char** argv)
             {
                 title = confirmReset ? "RESET GAME?" : "QUIT GAME?";
                 note = "Progress since your last save in the game will be lost.";
+            }
+            if(menuPage == PAGE_DIAGNOSTICS)
+            {
+                title = diagResult == 1 ? "DIAGNOSTICS COPIED" : diagResult == 2 ? "SAVED TO diagnostics.txt" : "COULD NOT SAVE DIAGNOSTICS";
+                note = diagResult == 1 ? "Paste it into Discord or a GitHub issue."
+                     : diagResult == 2 ? "Attach diagnostics.txt, beside game.log, to your report."
+                                       : "The folder could not be written. Copy the details another way.";
             }
             // (The tiles: B goes back to the game, there being no RESUME tile.)
             if (menuPage == PAGE_MAIN)
@@ -13911,6 +15837,8 @@ int main(int argc, char** argv)
             DrawJob& job = ahead ? aheadJobs[(aheadHead + aheadCount) % 3] : pipelined ? pendingJob : nowJob;
             job.merged = merged;
             job.overlayUsed = overlayUsed;
+            job.cloudUsed = cloudUsed;
+            if (cloudUsed) { job.cloud.swap(cloudLayer); job.cloudW = cloudW; job.cloudH = cloudH; job.cloudDst = cloudDst; }
             job.liveUsed = liveUsed;
             job.wantShot = wantShot && opt.windowShots;
             job.frameNo = frame;
@@ -14004,6 +15932,7 @@ int main(int argc, char** argv)
         statePreview.Clear();
         if(companionTexture){SDL_DestroyTexture(companionTexture);companionTexture=nullptr;}
         if (overlayTex) { SDL_DestroyTexture(overlayTex); overlayTex = nullptr; }
+        if (cloudTex) { SDL_DestroyTexture(cloudTex); cloudTex = nullptr; }
         if (liveTex) { SDL_DestroyTexture(liveTex); liveTex = nullptr; }
         if (frostTex) { SDL_DestroyTexture(frostTex); frostTex = nullptr; }
         exitStep("settings");

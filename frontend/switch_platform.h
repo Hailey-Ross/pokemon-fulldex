@@ -3,6 +3,7 @@
 #pragma once
 #ifdef __SWITCH__
 #include <cstdint>
+#include <ctime>
 #include <string>
 
 namespace SwitchPlatform
@@ -24,6 +25,8 @@ void JitStarted();
 
 // The console's own date and time, in the time zone set on it. False if it cannot be read.
 bool LocalTime(int& year, int& month, int& day, int& hour, int& minute, int& second);
+// Any saved POSIX UTC timestamp, using the console's configured time-zone rule.
+bool LocalCalendar(int64_t timestamp, std::tm& calendar);
 
 // For the timing lines in the log, in test runs only (empty otherwise): the processor,
 // graphics and memory clocks and the chip's and the board's temperature right now, as text.
@@ -41,6 +44,8 @@ void MoveMainThread();
 // it had put back when it goes off. The Switch's standard 1020 MHz ran a DS game's frame in about
 // 16 ms, so fast forward only reached normal speed.
 void FastClock(bool on);
+// While FastClock is on: puts the 1785 MHz back if the system has changed it (docking does).
+void FastClockCheck();
 void Finish();
 
 // The system's software keyboard: the text typed, or false if closed without.

@@ -23,6 +23,8 @@
 #include "GPU3D_GLThread.h"
 #include "GPU3D_WideGpu.h"
 
+extern bool rc_wide_draw_skip; // ssrecomp: GPU.cpp
+
 namespace melonDS
 {
 WideState Wide;
@@ -173,9 +175,23 @@ struct WideAccess
         WideBuffer& b = Bufs[Next];
         b.Pixels = gpu ? WideGpuCurrent->Target(Next, W, H) : nullptr;
         b.OnGpu = b.Pixels != nullptr;
+        // (As the graphics chip renderers' Target: memory given up when the picture grows is freed a few pictures
+        // later, as one can still be on its way to the screen, #129.)
+        static std::vector<std::pair<std::vector<u32>, u32>> retired;
+        static u32 calls = 0;
+        calls++;
+        for (size_t i = 0; i < retired.size();)
+            if (calls - retired[i].second > 12) retired.erase(retired.begin() + (std::ptrdiff_t)i);
+            else i++;
         if (!b.Pixels)
         {
-            b.Own.resize((size_t)W * H);
+            const size_t n = (size_t)W * H;
+            if (b.Own.capacity() < n && !b.Own.empty())
+            {
+                retired.emplace_back(std::move(b.Own), calls);
+                b.Own = std::vector<u32>();
+            }
+            b.Own.resize(n);
             b.Pixels = b.Own.data();
         }
         b.W = W;
@@ -775,10 +791,11 @@ struct WideAccess
             }
         }
         // Waits for the in-between frame's pairs (0), also its lists (1), or everything (2).
-        static void Join(int which)
+        // (quiet: from the sending thread, which the profile does not time, see Draw.)
+        static void Join(int which, bool quiet = false)
         {
             if (!Thread.joinable()) return;
-            SsrProf::Scope prof(SsrProf::HelperWait); // (only the emulation thread joins)
+            SsrProf::Scope prof(SsrProf::HelperWait, !quiet); // (the emulation thread's waits)
             std::unique_lock<std::mutex> lock(Mutex);
             Done.wait(lock, [which] {
                 for (int i = 0; i <= which; i++)
@@ -1445,7 +1462,20 @@ struct WideAccess
         }
         // The lists built on the helper thread (ListHelper): the in-between frame's for it, or
         // both.
-        ListHelper::Join(showingInterp ? 1 : 2);
+        // (#257: the real frame's lists, with deko3D's sending thread, are waited for there: the
+        // emulation went on waiting here half a millisecond a frame in HeartGold's cities, the
+        // helper thread not being done 23 lines after it started. Draw reads them on that thread;
+        // ListHelper::Start, at the next frame's lists, waits for both.)
+        bool onGL = false;
+#ifdef OGLRENDERER_ENABLED
+        if (GLThreadRenderer* gl = GLThreadRenderer::Current; gl && &gpu.GPU3D.GetCurrentRenderer() == gl) onGL = true;
+#endif
+        const bool listsLater = !showingInterp && !onGL && WideGpuCurrent && WideGpuSendOnThread() &&
+            Wide.Width > 0 && Wide.Height > 0 && !getenv("SSR_WIDE_LISTS_JOIN");
+        if (!listsLater) ListHelper::Join(showingInterp ? 1 : 2);
+        // (Fast forward's shown frame: the picture before is handed on, above, and none drawn for
+        // the hidden frame after; the next one drawn takes what has changed meanwhile, Dirty.)
+        if (rc_wide_draw_skip) return;
         if (Wide.Width <= 0 || Wide.Height <= 0) return;
         if (showingInterp && NumInterp)
         {
@@ -1456,7 +1486,7 @@ struct WideAccess
         }
         else if (Dirty || NeedReal || Wide.FrontW != Wide.Width || Wide.FrontH != Wide.Height)
         {
-            Draw(gpu, ListReal.data(), NumReal);
+            Draw(gpu, listsLater ? nullptr : ListReal.data(), listsLater ? 0 : NumReal);
             NeedReal = false;
             Dirty = false;
             PendingPublish = true;
@@ -1490,10 +1520,18 @@ struct WideAccess
             static const bool prof = getenv("SSR_WIDE_PROF") != nullptr;
             const auto t0 = std::chrono::steady_clock::now();
             BackFor(W, H, true);
-            listCopy.assign(list, list + npolys);
+            // (No list given: the real frame's, whose lists the helper thread may still be
+            // building; the sending thread waits for them, not the emulation, see OnRender.)
+            const bool listsLater = !list;
+            if (!listsLater) listCopy.assign(list, list + npolys);
             SentOk = false;
             const int slot = Next;
-            WideGpuSend(1, [&gpu, W, H, slot] {
+            WideGpuSend(1, [&gpu, W, H, slot, listsLater] {
+                if (listsLater)
+                {
+                    ListHelper::Join(2, true);
+                    listCopy.assign(ListReal.data(), ListReal.data() + NumReal);
+                }
                 WideGpuBuild(gpu, listCopy.data(), (u32)listCopy.size(), W, H, frame, WideGpuCurrent->TakesAtlas());
                 SentOk = WideGpuCurrent->Submit(frame, slot);
                 // (Waited for on the other sending thread: the emulation then only waits for that

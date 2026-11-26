@@ -28,6 +28,21 @@ Windows may warn that the program is from an unknown publisher the first time: c
 "More info", then "Run anyway".
 On Linux there is nothing else to install: SDL2 comes with it (libSDL2-2.0.so.0).
 
+Choose the Linux download for your processor, not the ROM's console:
+  - Intel/AMD PCs and Steam Deck: pokemon-ds-wide-pc-linux-x86_64.tar.gz
+  - 64-bit ARM Linux devices: pokemon-ds-wide-pc-linux-aarch64.tar.gz
+The AppImages use the same x86_64 / aarch64 names. Unpack the entire tar.gz before
+starting pokemon-ds-wide; keep its libraries beside it.
+
+If a shell says "exec format error", check these from the unpacked folder:
+  uname -m
+  file ./pokemon-ds-wide
+An x86_64 system needs an x86-64 ELF executable; aarch64 needs an ARM aarch64 ELF.
+If they differ, download and unpack the matching archive into a separate folder.
+If they match and it still fails, report both outputs and the exact archive name.
+"Permission denied" is a different error: only then check executable permission
+(chmod +x ./pokemon-ds-wide). Changing permissions cannot repair a wrong format.
+
 
 OMEGA RUBY AND ALPHA SAPPHIRE (WINDOWS)
 --------------------------------------
@@ -39,8 +54,15 @@ The Windows download also plays your own copies of Pokemon Omega Ruby and Alpha 
    on choosing other games meanwhile. This needs no download.
 3. Then choose it again to play. Quitting it brings you back to the list.
 Each game keeps its own folder, with its saves and settings, in 3ds (3ds\000400000011C400 is
-Omega Ruby, 3ds\000400000011C500 Alpha Sapphire). For the Switch and Android, see the FullDex
-Builder on the releases page.
+Omega Ruby, 3ds\000400000011C500 Alpha Sapphire).
+For the Switch, use Game Options > Put On My Switch in FullDex 1.7 or newer on Windows.
+Choose the Switch's SD card, or Save To A Folder Instead and copy the finished game folder
+into /switch/ on the card. Wait until every step succeeds; .c, .o and .h files alone are not
+a playable folder. For Android, use Game Options > Put On My Phone and copy the file it
+makes to the phone's ROMs folder. The separate FullDex Builder 0.1 is obsolete.
+Ultra Sun and Ultra Moon get battle buttons and an X menu made for the One screen layout (an
+SDL2.dll in front of the program's own, SDL2_real.dll). To turn them off for a game, put an empty
+file named usumfix_off.txt in its folder (3ds\00040000001B5000 is Ultra Sun).
 
 
 STEAM DECK
@@ -150,7 +172,7 @@ SOURCE AND LICENCE
 
 This program is free software under the GNU General Public License version 3 (LICENSE.txt),
 built on melonDS. Its source code:
-  https://github.com/mamesj/pokemon-fulldex
+  https://github.com/mamesj/fulldex
 SDL2 (SDL2.dll on Windows, libSDL2-2.0.so.0 on Linux) is under the zlib licence
 (LICENSE-SDL2.txt).
 Pokemon is a trademark of Nintendo, Creatures and GAME FREAK. This project is not affiliated

@@ -341,6 +341,15 @@ Fulldex checks once each time it starts.	Fulldex prüft einmal bei jedem Start.
 Support	Unterstützen
 Credits	Mitwirkende
 Report A Bug	Fehler melden
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	Etwas kaputt? Kopiere die Details und füge sie in Discord oder ein GitHub-Problem ein. Sag, welches Spiel, welches Gerät und was kurz davor passiert ist.
+A screenshot helps too. Nothing is sent until you paste it.	Ein Screenshot hilft auch. Nichts wird gesendet, bis du es einfügst.
+Version, device, settings and the last 200 lines of game.log	Version, Gerät, Einstellungen und die letzten 200 Zeilen von game.log
+Open the GitHub issues page	Die GitHub-Problemliste öffnen
+DIAGNOSTICS COPIED	DIAGNOSE KOPIERT
+SAVED TO diagnostics.txt	GESPEICHERT IN diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	DIAGNOSE KONNTE NICHT GESPEICHERT WERDEN
+Paste it into your report.	Füge es in deinen Bericht ein.
+Attach diagnostics.txt to your report.	Hänge diagnostics.txt an deinen Bericht an.
 Licences	Lizenzen
 Website	Webseite
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex enthält keine Spiele. Spiele mit ROMs von Spielen, die du besitzt.
@@ -360,8 +369,7 @@ How the HOME Menu icons are made	Wie die HOME-Menü-Symbole entstehen
 Cheats menu ideas (PR #16)	Ideen für das Cheat-Menü (PR #16)
 Everyone who reported bugs and helped test	Alle, die Fehler gemeldet und beim Testen geholfen haben
 Thank you	Danke
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	Etwas stimmt nicht? Eröffne ein Issue auf der GitHub-Seite: Nenne Spiel, Gerät und was kurz vorher passiert ist.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Ein Screenshot hilft, ebenso game.log aus dem Ordner, in dem Fulldex läuft.
+Copy Diagnostics	Diagnose kopieren
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Nicht verbunden mit oder unterstützt von Nintendo, Game Freak, The Pokémon Company oder dem melonDS-Projekt. Pokémon ist eine Marke ihrer Inhaber. Die vollständigen Lizenztexte stehen auf der GitHub-Seite.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Downloads, die neuesten Änderungen und die vollständige Anleitung stehen auf der GitHub-Seite.
 Tips are welcome but never expected: see Support, at the top of this page.	Trinkgeld ist willkommen, aber nie erwartet: siehe Unterstützen oben auf dieser Seite.
@@ -723,3 +731,65 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{} WIRD ZU FUL
 Add ROM	ROM hinzufügen
 ADD ROM	ROM HINZUFÜGEN
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: LEGE DEINEN .3DS-DUMP IN DEINEN ROM-ORDNER
+ROMS FOLDER	ROM-ORDNER
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	WO FULLDEX NACH DEINEN ROMS SUCHT, AUCH IN DEN ORDNERN DARIN.
+CHOOSE TO PICK ANOTHER FOLDER.	WÄHLEN, UM EINEN ANDEREN ORDNER ZU NEHMEN.
+THE ROMS PAGE HAS THIS TOO.	DIE ROMS-SEITE KANN DAS AUCH.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	EINE DATEI WIRD BLOCKIERT DURCH {}
+CANNOT CHECK {}	{} KANN NICHT GEPRÜFT WERDEN
+CANNOT COPY INTO LINKED PATH {}	KANN NICHT IN DEN VERKNÜPFTEN PFAD {} KOPIEREN
+CANNOT COPY LINKED PATH {}	VERKNÜPFTER PFAD {} KANN NICHT KOPIERT WERDEN
+CANNOT COPY LINKED OR UNREADABLE PATH {}	VERKNÜPFTER ODER UNLESBARER PFAD {} KANN NICHT KOPIERT WERDEN
+CANNOT MAKE {}	{} KANN NICHT ERSTELLT WERDEN
+CANNOT READ {}	{} KANN NICHT GELESEN WERDEN
+CANNOT READ THE CURRENT SAVES FOLDER	DER AKTUELLE SPIELSTANDORDNER KANN NICHT GELESEN WERDEN
+CANNOT READ THE CURRENT FOLDER	DER AKTUELLE ORDNER KANN NICHT GELESEN WERDEN
+CANNOT RESOLVE THAT FOLDER	DIESER ORDNER KANN NICHT GEFUNDEN WERDEN
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	WÄHLE EINEN ORDNER AUSSERHALB DES AKTUELLEN ORDNERS
+COULD NOT COPY {}	{} KONNTE NICHT KOPIERT WERDEN
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NICHT VERSCHOBEN: NICHT ALLE AKTUELLEN DATEIEN LESBAR
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NICHT VERSCHOBEN: QUELLE UND ZIEL SIND DIESELBE DATEI: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	KEINE DESKTOP-VERKNÜPFUNG FÜR DIESES SPIEL
+COULD NOT REMOVE THE APP SHORTCUT	APP-VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE APPS MENU SHORTCUT	VERKNÜPFUNG IM APP-MENÜ KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE DESKTOP SHORTCUT	DESKTOP-VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE SHORTCUT	VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+REMOVED FROM YOUR APPS MENU	AUS DEINEM APP-MENÜ ENTFERNT
+REMOVED FROM YOUR APPS MENU AND DESKTOP	AUS DEINEM APP-MENÜ UND VOM DESKTOP ENTFERNT
+COULDN'T CHECK ITS PREPARATION RESULT	DAS ERGEBNIS DER VORBEREITUNG KONNTE NICHT GEPRÜFT WERDEN
+COULDN'T READ ITS PREPARATION OUTPUT	DIE AUSGABE DER VORBEREITUNG KONNTE NICHT GELESEN WERDEN
+CANNOT READ THE SAVE IN THE SYNC FOLDER	DER SPIELSTAND IM SYNCHRONISIERUNGSORDNER KANN NICHT GELESEN WERDEN
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	CLOUD-SPIELSTÄNDE SIND NOCH BESCHÄFTIGT: DIESES SPIEL WIRD IN DIESER SITZUNG NICHT SYNCHRONISIERT
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Willkommen bei FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Ein paar kurze Fragen, um FullDex für dieses Gerät einzurichten. Jede Antwort kann später in den Einstellungen geändert werden.
+Start	Los geht's
+Skip For Now	Jetzt überspringen
+Your Screens	Deine Bildschirme
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	Hat dieses Gerät einen zweiten Bildschirm, wie das AYN Thor oder das Ayaneo Flip DS?
+One Screen	Ein Bildschirm
+Two Screens	Zwei Bildschirme
+The DS Screens	Die DS-Bildschirme
+How should a DS game's two screens be shown?	Wie sollen die zwei Bildschirme eines DS-Spiels gezeigt werden?
+One Widescreen Picture (Recommended)	Ein Breitbild (empfohlen)
+Side By Side	Nebeneinander
+One Above The Other	Übereinander
+Your Screen	Dein Bildschirm
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DS-Spiele können deinen Bildschirm füllen oder die Form des DS behalten, mit Rändern an den Seiten.
+Fill My Screen (Recommended)	Bildschirm füllen (empfohlen)
+Keep The DS Shape (4:3)	DS-Form behalten (4:3)
+How You Play	Wie du spielst
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	Womit spielst du meistens? Mit einem Controller kann der rechte Stick einen Zeiger auf dem Touchscreen bewegen.
+Touch Screen	Touchscreen
+Controller	Controller
+Keyboard And Mouse	Tastatur und Maus
+Add Your Games	Deine Spiele hinzufügen
+Done	Fertig
+Add ROMs	ROMs hinzufügen
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Lege deine ROMs (.nds-, .gba- und .3ds-Dateien) in einen Ordner auf diesem Gerät und wähle dann diesen Ordner. Sie erscheinen hier von selbst.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Lege deine ROMs in die Dateien-App: Auf meinem iPhone (oder iPad) > Pokemon DS Widescreen > roms. Sie erscheinen hier von selbst.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Lege deine ROMs in den roms-Ordner neben FullDex auf deiner SD-Karte. Sie erscheinen hier von selbst.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Lege deine ROMs (.nds-, .gba- und .3ds-Dateien) in deinen ROM-Ordner oder wähle einen anderen. Sie erscheinen hier von selbst.
+SET UP AGAIN	NEU EINRICHTEN
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	DIE FRAGEN DES ERSTEN STARTS NOCHMAL: DEINE BILDSCHIRME, DIE FORM DES BILDES, WIE DU SPIELST UND WO DEINE ROMS LIEGEN.

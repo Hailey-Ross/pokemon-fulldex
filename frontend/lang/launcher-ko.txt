@@ -341,6 +341,15 @@ Fulldex checks once each time it starts.	Fulldex는 시작할 때마다 한 번 
 Support	후원
 Credits	크레딧
 Report A Bug	버그 신고
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	문제가 있나요? 세부 정보를 복사해 Discord나 GitHub 이슈에 붙여넣으세요. 어떤 게임, 어떤 기기에서, 직전에 무슨 일이 있었는지 적어 주세요.
+A screenshot helps too. Nothing is sent until you paste it.	스크린샷도 도움이 됩니다. 붙여넣기 전에는 아무것도 전송되지 않습니다.
+Version, device, settings and the last 200 lines of game.log	버전, 기기, 설정 및 game.log의 마지막 200줄
+Open the GitHub issues page	GitHub 이슈 페이지 열기
+DIAGNOSTICS COPIED	진단 정보를 복사했습니다
+SAVED TO diagnostics.txt	diagnostics.txt에 저장했습니다
+COULD NOT SAVE DIAGNOSTICS	진단 정보를 저장하지 못했습니다
+Paste it into your report.	신고에 붙여넣으세요.
+Attach diagnostics.txt to your report.	diagnostics.txt를 신고에 첨부하세요.
 Licences	라이선스
 Website	웹사이트
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex에는 게임이 포함되어 있지 않습니다. 가지고 있는 게임의 ROM으로 플레이하세요.
@@ -360,8 +369,7 @@ How the HOME Menu icons are made	HOME 메뉴 아이콘 제작 방법
 Cheats menu ideas (PR #16)	치트 메뉴 아이디어 (PR #16)
 Everyone who reported bugs and helped test	버그를 신고하고 테스트를 도와주신 모든 분
 Thank you	감사합니다
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	문제가 있나요? GitHub 페이지에 이슈를 열고, 어떤 게임, 어떤 기기인지, 직전에 무슨 일이 있었는지 알려주세요.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	스크린샷과 Fulldex를 실행하는 폴더의 game.log가 도움이 됩니다.
+Copy Diagnostics	진단 정보 복사
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	닌텐도, 게임프리크, 주식회사 포켓몬, melonDS 프로젝트와 제휴하거나 승인받지 않았습니다. 포켓몬은 각 소유자의 등록 상표입니다. 라이선스 전문은 GitHub 페이지에 있습니다.
 Downloads, the latest changes and the full instructions are on the GitHub page.	다운로드, 최신 변경 사항, 전체 안내는 GitHub 페이지에 있습니다.
 Tips are welcome but never expected: see Support, at the top of this page.	후원은 고맙지만 기대하지는 않습니다: 이 페이지 위쪽의 후원을 보세요.
@@ -723,3 +731,65 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}을(를) FUL
 Add ROM	ROM 추가
 ADD ROM	ROM 추가
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: 내 .3DS 덤프를 ROM 폴더에 넣으세요
+ROMS FOLDER	ROM 폴더
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEX가 ROM을 찾는 곳(안의 폴더 포함).
+CHOOSE TO PICK ANOTHER FOLDER.	선택하면 다른 폴더로 바꿀 수 있습니다.
+THE ROMS PAGE HAS THIS TOO.	ROM 페이지에서도 바꿀 수 있습니다.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	{} 때문에 파일이 막혀 있습니다
+CANNOT CHECK {}	{}을(를) 확인할 수 없습니다
+CANNOT COPY INTO LINKED PATH {}	연결된 경로 {}에는 복사할 수 없습니다
+CANNOT COPY LINKED PATH {}	연결된 경로 {}은(는) 복사할 수 없습니다
+CANNOT COPY LINKED OR UNREADABLE PATH {}	연결되었거나 읽을 수 없는 경로 {}은(는) 복사할 수 없습니다
+CANNOT MAKE {}	{}을(를) 만들 수 없습니다
+CANNOT READ {}	{}을(를) 읽을 수 없습니다
+CANNOT READ THE CURRENT SAVES FOLDER	현재 세이브 폴더를 읽을 수 없습니다
+CANNOT READ THE CURRENT FOLDER	현재 폴더를 읽을 수 없습니다
+CANNOT RESOLVE THAT FOLDER	그 폴더를 찾을 수 없습니다
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	현재 폴더 밖의 폴더를 고르세요
+COULD NOT COPY {}	{}을(를) 복사하지 못했습니다
+NOT MOVED: CANNOT READ ALL CURRENT FILES	옮기지 않았습니다: 현재 파일을 모두 읽을 수 없습니다
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	옮기지 않았습니다: 원본과 대상이 같은 파일입니다: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	이 게임의 바탕화면 바로 가기가 없습니다
+COULD NOT REMOVE THE APP SHORTCUT	앱 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE APPS MENU SHORTCUT	앱 메뉴 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE DESKTOP SHORTCUT	바탕화면 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE SHORTCUT	바로 가기를 제거하지 못했습니다
+REMOVED FROM YOUR APPS MENU	앱 메뉴에서 제거했습니다
+REMOVED FROM YOUR APPS MENU AND DESKTOP	앱 메뉴와 바탕화면에서 제거했습니다
+COULDN'T CHECK ITS PREPARATION RESULT	준비 결과를 확인하지 못했습니다
+COULDN'T READ ITS PREPARATION OUTPUT	준비 출력을 읽지 못했습니다
+CANNOT READ THE SAVE IN THE SYNC FOLDER	동기화 폴더의 세이브를 읽을 수 없습니다
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	클라우드 세이브가 아직 처리 중입니다: 이번에는 이 게임이 동기화되지 않습니다
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	FullDex에 오신 것을 환영합니다
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	이 기기에 맞게 FullDex를 설정하는 간단한 질문입니다. 모든 답은 나중에 설정에서 바꿀 수 있어요.
+Start	시작
+Skip For Now	지금은 건너뛰기
+Your Screens	화면
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	이 기기에 AYN Thor나 Ayaneo Flip DS처럼 두 번째 화면이 있나요?
+One Screen	화면 1개
+Two Screens	화면 2개
+The DS Screens	DS 화면
+How should a DS game's two screens be shown?	DS 게임의 두 화면을 어떻게 보여 줄까요?
+One Widescreen Picture (Recommended)	와이드 화면 하나 (추천)
+Side By Side	나란히
+One Above The Other	위아래로
+Your Screen	내 화면
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DS 게임이 화면을 가득 채우거나, 양옆에 띠를 두고 DS 모양을 유지할 수 있어요.
+Fill My Screen (Recommended)	화면 가득 (추천)
+Keep The DS Shape (4:3)	DS 모양 유지 (4:3)
+How You Play	플레이 방법
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	주로 무엇으로 플레이하나요? 컨트롤러는 오른쪽 스틱으로 터치 화면의 커서를 움직일 수 있어요.
+Touch Screen	터치 화면
+Controller	컨트롤러
+Keyboard And Mouse	키보드와 마우스
+Add Your Games	게임 추가
+Done	완료
+Add ROMs	ROM 추가
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	ROM(.nds, .gba, .3ds 파일)을 이 기기의 폴더에 넣고 그 폴더를 선택하세요. 여기에 저절로 나타나요.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	ROM을 파일 앱의 나의 iPhone(또는 iPad) > Pokemon DS Widescreen > roms에 넣으세요. 여기에 저절로 나타나요.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	ROM을 SD 카드의 FullDex 옆 roms 폴더에 넣으세요. 여기에 저절로 나타나요.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	ROM(.nds, .gba, .3ds 파일)을 ROM 폴더에 넣거나 다른 폴더를 선택하세요. 여기에 저절로 나타나요.
+SET UP AGAIN	다시 설정
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	처음 시작할 때의 질문 다시: 화면, 화면 모양, 플레이 방법, ROM 위치.

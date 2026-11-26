@@ -91,6 +91,9 @@ public class GameActivity extends SDLActivity {
             Intent clean = new Intent(getIntent()); clean.setData(null); setIntent(clean);
         }
         super.onCreate(state);
+        // (The launcher starts fullscreen. Queue it before SDL can render into the
+        // first surface, which would otherwise be sized with the system bars.)
+        if (!mBrokenLibraries) SDLActivity.setWindowStyle(true);
         startupTrace("Activity created", true);
         getContentResolver().registerContentObserver(Settings.System.getUriFor(
             Settings.System.ACCELEROMETER_ROTATION), false, rotationObserver);
@@ -211,6 +214,7 @@ public class GameActivity extends SDLActivity {
     // The launcher and both game engines share one activity. Keep its orientation tied to
     // the current screen, including when SDL recreates its window with a stale size/hint.
     private static volatile boolean playingGame;
+    private static volatile boolean portraitGame;
     // A launcher page (Settings, Launcher, ...) is shown sideways, but it is still the launcher: it
     // turns the screen, not the camera cutout, to the game's way.
     private static volatile boolean landscapeOnly;
@@ -251,7 +255,7 @@ public class GameActivity extends SDLActivity {
         runOnUiThread(() -> {
             boolean autoRotate = Settings.System.getInt(getContentResolver(),
                 Settings.System.ACCELEROMETER_ROTATION, 0) != 0;
-            setRequestedOrientation(playingGame || landscapeOnly
+            setRequestedOrientation(playingGame && portraitGame ? ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : playingGame || landscapeOnly
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 : autoRotate ? ActivityInfo.SCREEN_ORIENTATION_FULL_USER
                              : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -260,6 +264,7 @@ public class GameActivity extends SDLActivity {
 
     public static void showLauncherOrientation() {
         playingGame = false;
+        portraitGame = false;
         landscapeOnly = false;
         setDsRunning(false);
         if (self != null) self.applyScreenOrientation();
@@ -267,6 +272,13 @@ public class GameActivity extends SDLActivity {
 
     public static void showGameOrientation() {
         playingGame = true;
+        portraitGame = false;
+        if (self != null) self.applyScreenOrientation();
+    }
+
+    public static void showPortraitGameOrientation() {
+        playingGame = true;
+        portraitGame = true;
         if (self != null) self.applyScreenOrientation();
     }
 
@@ -407,6 +419,10 @@ public class GameActivity extends SDLActivity {
     public static long secondScreenState() {
         GameActivity activity = self;
         return activity == null || activity.secondScreen == null ? 0 : activity.secondScreen.state();
+    }
+    // (FIRST START's "Two Screens": DS split, from the launcher, which passes strings.)
+    public static void setSecondScreenModeText(String mode) {
+        try { setSecondScreenMode(Integer.parseInt(mode)); } catch (NumberFormatException ignored) { }
     }
     public static void setSecondScreenMode(int mode) {
         GameActivity activity = self;

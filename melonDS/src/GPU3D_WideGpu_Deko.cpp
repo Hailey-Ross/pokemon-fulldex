@@ -302,8 +302,10 @@ public:
             dkQueueDestroy(Queue);
         }
         FreeTargets();
+        FreeSpare();
         for (Slot& s : Slots)
             if (s.Mem) dkMemBlockDestroy(s.Mem);
+        for (auto& r : RetiredMem) dkMemBlockDestroy(r.first);
         if (Cmd) dkCmdBufDestroy(Cmd);
         if (DataMem) dkMemBlockDestroy(DataMem);
         if (CmdMem) dkMemBlockDestroy(CmdMem);
@@ -314,10 +316,21 @@ public:
     {
         Slot& s = Slots[slot];
         const u32 size = (u32)w * h * 4;
-        if (s.Mem && s.Size != size)
+        // (Memory given up when the picture grows is kept for a few more pictures before it is freed: a picture can still
+        // be on its way to the screen a frame or three behind (frontend/main.cpp's DrawJobs), and on the Switch freed
+        // memory is gone at once, which crashed there when fast forward or LOWER RES WHEN BUSY changed the size, #129.
+        // A smaller picture uses the memory it has.)
+        TargetCalls++;
+        for (size_t i = 0; i < RetiredMem.size();)
+            if (TargetCalls - RetiredMem[i].second > 12)
+            {
+                dkMemBlockDestroy(RetiredMem[i].first);
+                RetiredMem.erase(RetiredMem.begin() + (std::ptrdiff_t)i);
+            }
+            else i++;
+        if (s.Mem && s.Size < size)
         {
-            // (This slot is not the one on show, nor the one before: GPU3D_Wide.cpp.)
-            dkMemBlockDestroy(s.Mem);
+            RetiredMem.push_back({ s.Mem, TargetCalls });
             s.Mem = nullptr;
         }
         if (!s.Mem)
@@ -332,7 +345,7 @@ public:
     bool Submit(WideGpuFrame& f, int slot) override
     {
         if (f.Vertices.size() > MaxVertices || f.Polygons.size() > MaxPolygons) return false;
-        if (!Slots[slot].Mem || Slots[slot].Size != (u32)f.W * f.H * 4) return false;
+        if (!Slots[slot].Mem || Slots[slot].Size < (u32)f.W * f.H * 4) return false;
         const double t0 = Now();
         if (f.W != W || f.H != H)
         {
@@ -560,7 +573,7 @@ public:
         const double t1 = Now();
         // (Cached memory: lines the processor read before are dropped, so that it reads the
         // graphics chip's picture.)
-        dkMemBlockFlushCpuCache(Slots[slot].Mem, 0, Slots[slot].Size);
+        dkMemBlockFlushCpuCache(Slots[slot].Mem, 0, std::min(Slots[slot].Size, (u32)W * H * 4));
         const double t2 = Now();
         T.Wait += t1 - t0;
         T.Flush += t2 - t1;
@@ -630,9 +643,46 @@ private:
         W = H = 0;
     }
 
+    // (The size before is kept as a spare: fast forward's low resolution (360 lines) and back made all four
+    // images again at each press, the graphics chip waiting while they were made, 400 times in #257's session.)
+    void SwapSpare()
+    {
+        std::swap(ColorMem, SpareMem[0]); std::swap(AttrMem, SpareMem[1]); std::swap(DepthMem, SpareMem[2]); std::swap(FinalMem, SpareMem[3]);
+        std::swap(ColorImage, SpareImage[0]); std::swap(AttrImage, SpareImage[1]); std::swap(DepthImage, SpareImage[2]); std::swap(FinalImage, SpareImage[3]);
+        std::swap(W, SpareW); std::swap(H, SpareH);
+    }
+    void FreeSpare()
+    {
+        for (DkMemBlock& m : SpareMem)
+        {
+            if (m) dkMemBlockDestroy(m);
+            m = nullptr;
+        }
+        SpareW = SpareH = 0;
+    }
+    void DescribeTargets()
+    {
+        DkImageView colorView, attrView;
+        dkImageViewDefaults(&colorView, &ColorImage);
+        dkImageViewDefaults(&attrView, &AttrImage);
+        DkImageDescriptor desc[2];
+        dkImageDescriptorInitialize(&desc[0], &colorView, false, false);
+        dkImageDescriptorInitialize(&desc[1], &attrView, false, false);
+        memcpy(Data + OffImageDesc + ImgColor * sizeof(desc[0]), desc, sizeof(desc));
+    }
+
     bool MakeTargets(int w, int h)
     {
         dkQueueWaitIdle(Queue);
+        if (ColorMem && SpareMem[0] && SpareW == w && SpareH == h)
+        {
+            SwapSpare();
+            DescribeTargets();
+            fprintf(stderr, "[widegpu] deko3D targets %dx%d (kept from before)\n", w, h);
+            return true;
+        }
+        FreeSpare();
+        if (ColorMem) SwapSpare(); // (the current ones become the spare)
         FreeTargets();
         const u32 render = DkImageFlags_UsageRender | (Sh->Compress ? DkImageFlags_HwCompression : 0);
         if (!Image(ColorImage, ColorMem, DkImageFormat_RGBA8_Unorm, w, h, render) ||
@@ -645,13 +695,7 @@ private:
             return false;
         }
         // The final pass's two textures.
-        DkImageView colorView, attrView;
-        dkImageViewDefaults(&colorView, &ColorImage);
-        dkImageViewDefaults(&attrView, &AttrImage);
-        DkImageDescriptor desc[2];
-        dkImageDescriptorInitialize(&desc[0], &colorView, false, false);
-        dkImageDescriptorInitialize(&desc[1], &attrView, false, false);
-        memcpy(Data + OffImageDesc + ImgColor * sizeof(desc[0]), desc, sizeof(desc));
+        DescribeTargets();
         W = w;
         H = h;
         fprintf(stderr, "[widegpu] deko3D targets %dx%d\n", w, h);
@@ -662,6 +706,9 @@ private:
     u64 TexVersion = 0;
     DkMemBlock CmdMem = nullptr, DataMem = nullptr;
     DkMemBlock ColorMem = nullptr, AttrMem = nullptr, DepthMem = nullptr, FinalMem = nullptr;
+    DkMemBlock SpareMem[4] = {}; // (the targets of the size before: see SwapSpare)
+    DkImage SpareImage[4];
+    int SpareW = 0, SpareH = 0;
     // The pictures (see Target).
     struct Slot
     {
@@ -674,7 +721,7 @@ private:
     bool SlotImage(int slot)
     {
         Slot& s = Slots[slot];
-        if (!s.Mem || s.Size != (u32)W * H * 4) return false;
+        if (!s.Mem || s.Size < (u32)W * H * 4) return false;
         if (s.ImageW == W && s.ImageH == H) return true;
         DkImageLayoutMaker lm;
         dkImageLayoutMakerDefaults(&lm, Sh->Device);
@@ -692,6 +739,8 @@ private:
         return true;
     }
     Slot Slots[3];
+    std::vector<std::pair<DkMemBlock, u64>> RetiredMem; // (given up at a size change, and when: see Target)
+    u64 TargetCalls = 0;
     struct Times
     {
         double Copy = 0, Record = 0, Wait = 0, Flush = 0;

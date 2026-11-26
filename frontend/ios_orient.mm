@@ -1,10 +1,11 @@
 // Lets the game list turn with an iPhone or iPad (upright or sideways, as it is held), and
-// turns the screen sideways for a game.
+// turns the screen sideways for a game, or upright for stacked DS screens.
 // Info.plist allows both (tools/ios/build_all.sh); this asks iOS to use one of them.
 // SDL's hint alone does not turn a screen that is already up, which is how the list
 // and a game share one app.
 #import <UIKit/UIKit.h>
 #import <GameController/GameController.h>
+#import <AVFoundation/AVFoundation.h>
 #include <SDL.h>
 #include <cstdio>
 #include "ios_orient.h"
@@ -99,7 +100,7 @@ static void Set(bool landscape, bool free)
 }
 
 void IosOrientLauncher() { Set(false, true); }
-void IosOrientGame() { Set(true, false); }
+void IosOrientGame(bool portrait) { Set(!portrait, false); }
 
 void IosSafeInsets(int* top, int* bottom, int* left, int* right)
 {
@@ -160,4 +161,13 @@ bool IosHardwareKeyboard()
 {
     if (@available(iOS 14.0, *)) return GCKeyboard.coalescedKeyboard != nil;
     return false;
+}
+
+void IosAudioPlaysWhenSilent()
+{
+    AVAudioSession* session = [AVAudioSession sharedInstance];
+    NSError* err = nil;
+    if (![session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault
+                      options:AVAudioSessionCategoryOptionMixWithOthers error:&err])
+        fprintf(stderr, "[ios] audio session: %s\n", err ? err.localizedDescription.UTF8String : "refused");
 }

@@ -42,6 +42,10 @@ void Sync(const Page& p)
     m.dialogIcon = p.style == DIALOG ? p.icon : -1;
     m.tallRows = p.style == PAGE && p.tall;
     m.slotGrid = p.style == PAGE && p.slotGrid;
+    m.keyGrid = p.style == PAGE && p.keyGrid;
+    m.keyText = p.keyText;
+    m.keyPrompt = p.keyPrompt;
+    m.keySecret = false;
     m.headerNote = p.headerNote;
     m.touchRows = p.touchRows;
     m.items.resize(p.items.size());
@@ -54,8 +58,10 @@ void Sync(const Page& p)
         b.sub = a.sub;
         b.desc = a.desc;
         b.tip = a.tip;
+        b.previewName = a.cardName;
         b.kind = a.kind == TOGGLE ? Menu::K_TOGGLE : a.kind == PICKER ? Menu::K_PICKER : a.kind == LINK ? Menu::K_LINK
-               : a.kind == SECTION ? Menu::K_SECTION : a.kind == BACK ? Menu::K_BACK : a.kind == SLOT ? Menu::K_SLOT : Menu::K_PLAIN;
+               : a.kind == SECTION ? Menu::K_SECTION : a.kind == BACK ? Menu::K_BACK : a.kind == SLOT ? Menu::K_SLOT : a.kind == KEY ? Menu::K_KEY : Menu::K_PLAIN;
+        b.keyRow = a.keyRow; b.keyCol = a.keyCol; b.keySpan = a.keySpan;
         b.thumb = a.thumb;
         b.thumbW = a.thumbW;
         b.thumbH = a.thumbH;
@@ -108,6 +114,39 @@ void Sync(const Page& p)
     }
     m.selected = std::max(0, std::min(p.selected, (int)m.items.size() - 1));
 }
+}
+
+namespace
+{
+Menu::CompanionView::Mon LiveMon(const MonCard& d)
+{
+    Menu::CompanionView::Mon e;
+    e.name = d.name; e.item = d.item; e.level = d.level; e.hp = d.hp; e.maxHp = d.maxHp; e.status = d.status; e.egg = d.egg;
+    e.icon = d.icon; e.iconW = d.iconW; e.iconH = d.iconH; e.type1 = d.type1; e.type2 = d.type2; e.nature = d.nature; e.ability = d.ability;
+    for (int i = 0; i < 6; i++) { e.stats[i] = d.stats[i]; e.iv[i] = d.iv[i]; e.ev[i] = d.ev[i]; }
+    for (const auto& mv : d.moves) e.moves.push_back({ mv.name, mv.type, mv.pp, mv.maxPp });
+    return e;
+}
+}
+
+const uint32_t* LiveDraw(const Live& l, int w, int h, int tab, int (*tabRects)[4])
+{
+    static Canvas c;
+    Menu::CompanionView cv;
+    cv.battleMapped = true;
+    for (const MonCard& m : l.mons) cv.party.push_back(LiveMon(m));
+    for (const Live::Pocket& p : l.pockets) cv.pockets.push_back({ p.name, p.stacks, p.total });
+    cv.money = l.money;
+    cv.place = l.place; cv.map = l.map; cv.mapW = l.mapW; cv.mapH = l.mapH; cv.markerX = l.markerX; cv.markerY = l.markerY;
+    cv.seen = l.seen; cv.caught = l.caught; cv.dexTotal = l.dexTotal;
+    for (const MonCard& m : l.battle) cv.battle.push_back(LiveMon(m));
+    c.Resize(w, h);
+    c.x0d = 0; c.y0d = 0; c.x1d = w; c.y1d = h;
+    c.backdrop.clear(); // (dark glass, as the DS games' second screen with FROSTED GLASS off)
+    Glass::Backdrop(c);
+    CompanionWindow(c, cv, std::clamp(tab, 0, 5), tabRects, nullptr, true, !cv.battle.empty());
+    for (uint32_t& px : c.px) px |= 0xFF000000u;
+    return c.px.data();
 }
 
 std::string SlotWhen(const std::string& statePath) { return StateSlots::Friendly(statePath); }
@@ -254,7 +293,7 @@ const uint32_t* Draw(const Page& page, int w, int h, bool& changed)
     }
     std::string key = std::to_string(w) + "x" + std::to_string(h) + "|" + std::to_string(page.style) + "|" + std::to_string(page.icon) + "|" +
         std::to_string(page.tall) + "|" + page.title + "|" + page.hint + "|" + page.note + "|" + page.headerNote + "|" +
-        std::to_string(s.menu.selected) + "|" + std::to_string(s.menu.scrollPx) + "|" + std::to_string(UiLang::lang) + "|" + std::to_string(page.touchRows);
+        std::to_string(s.menu.selected) + "|" + std::to_string(s.menu.scrollPx) + "|" + std::to_string(UiLang::lang) + "|" + std::to_string(page.touchRows) + "|k" + page.keyText;
     for (const Item& it : page.items)
         key += "|" + it.label + "=" + it.value + "," + std::to_string(it.kind) + "," + std::to_string(it.choice) + "," + std::to_string(it.slider) + "," +
                std::to_string(it.disabled) + "," + it.sub + "," + it.desc + "," + std::to_string(it.thumb.size()) + "," +
