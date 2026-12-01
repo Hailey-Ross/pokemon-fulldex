@@ -857,6 +857,20 @@ iPhone, iPad and the Switch.
 
 ---
 
+
+### The 3DS games (beta)
+
+Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon, played natively from your own dump at 60 fps:
+recompiled once on your machine, not emulated. Widescreen or one screen, sharp 3D up to 4K, battles that
+fill the whole picture, fast forward and the FullDex menus. On Windows, Linux and the Steam Deck, Android
+and Switch; Mac being tested, iPhone and iPad later. [How to set them up](#the-3ds-games-beta).
+
+| | |
+|---|---|
+| ![Omega Ruby: Groudon awakens at the Cave of Origin, at 60 fps on one wide screen](docs/screenshots/omegaruby-groudon.jpg) | ![Omega Ruby: Mudkip against a wild Slakoth in Petalburg Woods, with FIGHT, BAG, RUN and POKÉMON](docs/screenshots/omegaruby-mudkip-battle.jpg) |
+| ![X: walking Route 18 in widescreen](docs/screenshots/x-route-18.jpg) | ![X: Chespin against a wild Pidgey](docs/screenshots/x-chespin-battle.jpg) |
+| ![Ultra Moon: the tall grass on Poni Island](docs/screenshots/ultramoon-poni-grass.jpg) | ![Ultra Moon: Decidueye against a wild Gastrodon, with the battle buttons made for one screen](docs/screenshots/ultramoon-decidueye-battle.jpg) |
+
 ## Under the hood
 
 The widescreen world is drawn by a graphics chip: your graphics card with
